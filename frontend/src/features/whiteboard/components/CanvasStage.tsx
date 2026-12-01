@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCanvasInteractions } from "../hooks/useCanvasInteractions";
+import { useRemoteCursorInterpolation } from "../hooks/useRemoteCursorInterpolation";
 import type { Point, RemoteCursor, Stroke, Tool } from "../types/board";
 import {
   boundsIntersect,
@@ -37,7 +38,6 @@ const CURSOR_COLORS = [
   "#b0772e",
   "#bd4f82",
 ];
-
 function cursorColor(id: string): string {
   let hash = 0;
   for (const character of id) {
@@ -276,12 +276,12 @@ export default function CanvasStage({
   onCursorMove,
   onCursorLeave,
 }: CanvasStageProps) {
+  const interpolateCursors = useRemoteCursorInterpolation(remoteCursors);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const renderFrameRef = useRef<number | null>(null);
   const strokeCacheRef = useRef<Map<string, CachedStroke>>(new Map());
   const canvasSizeRef = useRef<CanvasSize>({ width: 0, height: 0 });
   const strokesRef = useRef(strokes);
-  const remoteCursorsRef = useRef(remoteCursors);
   const interactionsRef = useRef<ReturnType<typeof useCanvasInteractions> | null>(
     null,
   );
@@ -292,11 +292,10 @@ export default function CanvasStage({
 
   canvasSizeRef.current = canvasSize;
   strokesRef.current = strokes;
-  remoteCursorsRef.current = remoteCursors;
 
   const requestRender = useCallback(() => {
     if (renderFrameRef.current !== null) return;
-    renderFrameRef.current = requestAnimationFrame(() => {
+    const render = (time: number) => {
       renderFrameRef.current = null;
       const canvas = canvasRef.current;
       const interactions = interactionsRef.current;
@@ -304,6 +303,9 @@ export default function CanvasStage({
       if (!canvas || !interactions || size.width === 0 || size.height === 0) {
         return;
       }
+
+      const { cursors: displayedCursors, moving } = interpolateCursors(time);
+
       drawScene(
         canvas,
         size,
@@ -313,9 +315,11 @@ export default function CanvasStage({
         interactions.panRef.current,
         interactions.selectedIdRef.current,
         interactions.previewStrokeRef.current,
-        remoteCursorsRef.current,
+        displayedCursors,
       );
-    });
+      if (moving) renderFrameRef.current = requestAnimationFrame(render);
+    };
+    renderFrameRef.current = requestAnimationFrame(render);
   }, []);
 
   const interactions = useCanvasInteractions({

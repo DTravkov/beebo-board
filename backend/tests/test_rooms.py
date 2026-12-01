@@ -277,6 +277,101 @@ def test_stroke_updates_and_deletes_are_shared_and_saved() -> None:
             assert socket.receive_json()["strokes"] == []
 
 
+def test_board_replace_broadcast_and_snapshot() -> None:
+    replacement = [
+        {
+            "id": "imported-a",
+            "color": "#4382d7",
+            "width": 8,
+            "points": [{"x": 10, "y": 20}, {"x": 30, "y": 40}],
+        }
+    ]
+    with TestClient(app) as client:
+        room_id = client.post(
+            "/api/rooms", json={"password": "team-secret"}
+        ).json()["room_id"]
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as first:
+            first.send_json(
+                {
+                    "type": "join",
+                    "password": "team-secret",
+                    "name": "Alex",
+                    "client_id": "client-a",
+                }
+            )
+            first.receive_json()
+            with client.websocket_connect(f"/ws/rooms/{room_id}") as second:
+                second.send_json(
+                    {
+                        "type": "join",
+                        "password": "team-secret",
+                        "name": "Sam",
+                        "client_id": "client-b",
+                    }
+                )
+                second.receive_json()
+                first.receive_json()
+
+                first.send_json({"type": "board:replace", "strokes": replacement})
+                event = second.receive_json()
+                assert event["type"] == "board:replace"
+                assert event["strokes"] == [
+                    {
+                        "id": "imported-a",
+                        "color": "#4382d7",
+                        "width": 8.0,
+                        "points": [{"x": 10.0, "y": 20.0}, {"x": 30.0, "y": 40.0}],
+                    }
+                ]
+
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
+            socket.send_json(
+                {
+                    "type": "join",
+                    "password": "team-secret",
+                    "name": "Taylor",
+                    "client_id": "client-c",
+                }
+            )
+            assert socket.receive_json()["strokes"][0]["id"] == "imported-a"
+
+
+def test_board_replace_rejects_duplicate_stroke_ids() -> None:
+    duplicate = [
+        {
+            "id": "duplicate",
+            "color": "#4382d7",
+            "width": 5,
+            "points": [{"x": 10, "y": 20}],
+        },
+        {
+            "id": "duplicate",
+            "color": "#4382d7",
+            "width": 5,
+            "points": [{"x": 30, "y": 40}],
+        },
+    ]
+    with TestClient(app) as client:
+        room_id = client.post(
+            "/api/rooms", json={"password": "team-secret"}
+        ).json()["room_id"]
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
+            socket.send_json(
+                {
+                    "type": "join",
+                    "password": "team-secret",
+                    "name": "Alex",
+                    "client_id": "client-a",
+                }
+            )
+            socket.receive_json()
+            socket.send_json({"type": "board:replace", "strokes": duplicate})
+            assert socket.receive_json() == {
+                "type": "error",
+                "message": "Invalid room message",
+            }
+
+
 def test_room_rejects_wrong_password() -> None:
     with TestClient(app) as client:
         room_id = client.post(

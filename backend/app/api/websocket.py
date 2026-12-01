@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from app.schemas import (
     BoardClear,
+    BoardReplace,
     CursorLeave,
     CursorMove,
     JoinMessage,
@@ -34,6 +35,7 @@ OPERATION_MODELS = {
     "stroke:update": StrokeUpdate,
     "stroke:delete": StrokeDelete,
     "board:clear": BoardClear,
+    "board:replace": BoardReplace,
 }
 
 PRESENCE_MODELS = {

@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { CSSProperties } from "react";
 import type { Tool } from "../types/board";
+import type { Stroke } from "../types/board";
+import { readBoardFile } from "../utils/boardFile";
 
 type ToolbarProps = {
   status: string;
@@ -13,6 +15,8 @@ type ToolbarProps = {
   onWidthChange: (width: number) => void;
   onShare: () => void;
   onClear: () => void;
+  onExport: () => void;
+  onImport: (strokes: Stroke[]) => void;
 };
 
 const colors = ["#34473d", "#e05a47", "#4382d7"];
@@ -34,9 +38,22 @@ export default function Toolbar({
   onWidthChange,
   onShare,
   onClear,
+  onExport,
+  onImport,
 }: ToolbarProps) {
   const [confirmClear, setConfirmClear] = useState(false);
+  const [fileError, setFileError] = useState("");
   const connected = status === "connected";
+
+  const importBoard = async (file: File | undefined) => {
+    if (!file) return;
+    setFileError("");
+    try {
+      onImport(await readBoardFile(file));
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : "Could not import board.");
+    }
+  };
 
   const clearBoard = () => {
     if (confirmClear) {
@@ -56,6 +73,32 @@ export default function Toolbar({
           <span>beebo.</span>
         </a>
         <div className="header-actions">
+          {fileError && (
+            <span className="file-status" role="alert" title={fileError}>
+              Import failed
+            </span>
+          )}
+          <button
+            className="share-button"
+            type="button"
+            onClick={onExport}
+            disabled={!connected}
+          >
+            Export
+          </button>
+          <label className={`share-button${connected ? "" : " disabled"}`}>
+            Import
+            <input
+              className="sr-only"
+              type="file"
+              accept=".json,application/json"
+              disabled={!connected}
+              onChange={(event) => {
+                void importBoard(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+          </label>
           <div className="presence-summary">
             <span
               className={`connection-dot${connected ? " online" : ""}`}

@@ -41,6 +41,25 @@ Open **[http://localhost:5173](http://localhost:5173/)**.
 - **Backend:** Python, FastAPI, and WebSockets
 - **Deployment:** Docker, Docker Compose and Nginx
 
+## DPG Compliance
+
+We tried our best to ensure compliance to Apache-2.0 License and to [Digital Public Goods Standard](https://digitalpublicgoods.net/standard).
+
+| DPG indicator | Project alignment |
+| --- | --- |
+| 1. Relevance to the SDGs | Supports **SDG 4: Quality Education** by providing solution for group work without paid subscription or any service costs. |
+| 2. OSI Approved open license | The source is distributed under the [Apache-2.0 license](LICENSE). |
+| 3. Clear ownership | Ownership for the source code is documented within [Notice](NOTICE) |
+| 4. Platform independence | Uses open-source components, designed to run in containerized environment, accessible from most popular browsers |
+| 5. Documentation | The [README](README.md), [contribution guide](CONTRIBUTING.md) for now, and we plan to expand documentation further |
+| 6. Data and content extraction | Board data can be exported to and imported from a JSON file. |
+| 7. Privacy and applicable laws | Room passwords are stored as salted scrypt hashes; Board data, that is sent through backend, will be encrypted in near future |
+| 8. Standards and best practices | Uses standard web, HTTP, WebSocket, container, and open-source software practices. Architecture of different services is being inspected and overhauled. |
+| 9. Do No Harm by Design | Room passwords limit access and collaboration is not dependent on an external service; Further authentication and authorization updates will allow to adminisrate rooms, its members, and prevent abuse. |
+| 9a. Data privacy and security | Board and presence data are held in backend memory. Passwords are hashed, and runtime data will be encrypted in future update. |
+| 9b. Inappropriate and illegal content | In future updates, the administrator of a room will be able to block and kick any user who poses harm. Application, by design, is not able to itself spread the explicit content |
+| 9c. Protection from harassment | In future updates, the administrator of a room will be able to block and kick any user who poses harm. Application, by design, is not able to be used in harrassing people |
+
 ## Contributing
 
 See the [contribution guide](CONTRIBUTING.md) before opening an issue or pull
@@ -50,3 +69,8 @@ request.
 
 The project is being developed under [Apache-2.0](LICENSE).
 [Code-of-Conduct](CODE_OF_CONDUCT.md).
+
+
+## Ownership
+
+Copyright notice can be found in [Notice](NOTICE)

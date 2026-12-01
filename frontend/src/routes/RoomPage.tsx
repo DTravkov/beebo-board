@@ -6,6 +6,8 @@ import ShareModal from "../features/whiteboard/components/ShareModal";
 import Toolbar from "../features/whiteboard/components/Toolbar";
 import { useWhiteboardSocket } from "../features/whiteboard/hooks/useWhiteboardSocket";
 import type { Tool } from "../features/whiteboard/types/board";
+import type { Stroke } from "../features/whiteboard/types/board";
+import { downloadBoardFile } from "../features/whiteboard/utils/boardFile";
 
 type NavigationState = { password?: string; name?: string };
 type RoomCheckState =
@@ -143,6 +145,15 @@ export default function RoomPage() {
         onWidthChange={setWidth}
         onShare={() => setShareOpen(true)}
         onClear={board.clearBoard}
+        onExport={() => downloadBoardFile(board.strokes, roomId)}
+        onImport={(strokes: Stroke[]) => {
+          if (
+            board.strokes.length === 0 ||
+            window.confirm("Replace the current board with the imported board?")
+          ) {
+            board.replaceBoard(strokes);
+          }
+        }}
       />
       <div className="board-frame">
         <CanvasStage

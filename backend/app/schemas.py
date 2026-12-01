@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class RoomCreate(BaseModel):
@@ -87,6 +87,21 @@ class BoardClear(BaseModel):
     type: str = Field(pattern=r"^board:clear$")
 
 
+class BoardReplace(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^board:replace$")
+    strokes: list[StrokeData] = Field(max_length=10000)
+
+    @field_validator("strokes")
+    @classmethod
+    def validate_unique_ids(cls, strokes: list[StrokeData]) -> list[StrokeData]:
+        ids = [stroke.id for stroke in strokes]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Duplicate stroke IDs")
+        return strokes
+
+
 class CursorMove(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -110,4 +125,5 @@ RoomOperation = (
     | StrokeUpdate
     | StrokeDelete
     | BoardClear
+    | BoardReplace
 )

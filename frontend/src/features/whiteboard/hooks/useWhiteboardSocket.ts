@@ -171,6 +171,11 @@ export function useWhiteboardSocket({
             case "board:clear":
               if (event.client_id !== clientIdRef.current) setStrokes([]);
               break;
+            case "board:replace":
+              if (event.client_id !== clientIdRef.current) {
+                setStrokes(event.strokes);
+              }
+              break;
             case "presence:sync":
               setPeers(event.peers);
               {
@@ -314,6 +319,14 @@ export function useWhiteboardSocket({
     send({ type: "board:clear" });
   }, [send]);
 
+  const replaceBoard = useCallback(
+    (replacement: Stroke[]) => {
+      setStrokes(replacement);
+      send({ type: "board:replace", strokes: replacement });
+    },
+    [send],
+  );
+
   return {
     strokes,
     peers,
@@ -327,6 +340,7 @@ export function useWhiteboardSocket({
     updateStroke,
     deleteStrokes,
     clearBoard,
+    replaceBoard,
     sendCursorPosition,
     leaveCursor,
   };

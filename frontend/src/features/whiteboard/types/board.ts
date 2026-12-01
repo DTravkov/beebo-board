@@ -7,6 +7,12 @@ export type Stroke = {
   points: Point[];
 };
 
+export type BoardFile = {
+  format: "beebo-board";
+  version: 1;
+  strokes: Stroke[];
+};
+
 export type Tool = "select" | "pan" | "draw" | "eraser";
 
 export type Peer = {
@@ -41,6 +47,7 @@ export type ServerEvent =
   | { type: "board:stroke_delete"; stroke_ids: string[]; client_id: string }
   | { type: "board:stroke_end"; stroke_id: string; client_id: string }
   | { type: "board:clear"; client_id: string }
+  | { type: "board:replace"; strokes: Stroke[]; client_id: string }
   | { type: "presence:sync"; peers: Peer[] }
   | {
       type: "presence:cursor";

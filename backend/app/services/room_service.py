@@ -5,6 +5,7 @@ from typing import Any, Protocol
 from app.core.security import verify_password
 from app.schemas import (
     BoardClear,
+    BoardReplace,
     RoomOperation,
     StrokeDelete,
     StrokeEnd,
@@ -220,6 +221,21 @@ class RoomService:
         if isinstance(operation, BoardClear):
             room.strokes.clear()
             return {"type": "board:clear", "client_id": client_id}
+        if isinstance(operation, BoardReplace):
+            room.strokes = [
+                Stroke(
+                    id=stroke.id,
+                    color=stroke.color,
+                    width=stroke.width,
+                    points=[CanvasPoint(point.x, point.y) for point in stroke.points],
+                )
+                for stroke in operation.strokes
+            ]
+            return {
+                "type": "board:replace",
+                "strokes": [stroke.model_dump() for stroke in room.strokes],
+                "client_id": client_id,
+            }
         return None
 
     @staticmethod
