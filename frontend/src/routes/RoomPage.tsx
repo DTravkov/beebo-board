@@ -1,5 +1,6 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { checkRoomExists } from "../features/rooms/api/roomsApi";
 import CanvasStage from "../features/whiteboard/components/CanvasStage";
 import ShareModal from "../features/whiteboard/components/ShareModal";
 import Toolbar from "../features/whiteboard/components/Toolbar";
@@ -7,6 +8,10 @@ import { useWhiteboardSocket } from "../features/whiteboard/hooks/useWhiteboardS
 import type { Tool } from "../features/whiteboard/types/board";
 
 type NavigationState = { password?: string; name?: string };
+type RoomCheckState =
+  | { status: "checking" }
+  | { status: "ready" }
+  | { status: "error"; message: string };
 
 export default function RoomPage() {
   const { roomId = "" } = useParams();
@@ -16,6 +21,9 @@ export default function RoomPage() {
   const [password, setPassword] = useState<string | null>(
     navigationState?.password ?? null,
   );
+  const [roomCheck, setRoomCheck] = useState<RoomCheckState>({
+    status: "checking",
+  });
   const [passwordInput, setPasswordInput] = useState("");
   const [name, setName] = useState(navigationState?.name ?? "");
   const [color, setColor] = useState("#34473d");
@@ -24,6 +32,24 @@ export default function RoomPage() {
   const [zoom, setZoom] = useState(1);
   const [shareOpen, setShareOpen] = useState(false);
   const roomUrl = useMemo(() => window.location.href.split("#")[0], []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setRoomCheck({ status: "checking" });
+    checkRoomExists(roomId, controller.signal)
+      .then(() => setRoomCheck({ status: "ready" }))
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setRoomCheck({
+          status: "error",
+          message:
+            error instanceof Error
+              ? error.message
+              : "Could not verify this room. Please try again.",
+        });
+      });
+    return () => controller.abort();
+  }, [roomId]);
 
   const board = useWhiteboardSocket({ roomId, password, name: name || "Guest" });
   const needsPassword =
@@ -35,6 +61,34 @@ export default function RoomPage() {
     setPassword(passwordInput);
     setPasswordInput("");
   };
+
+  if (roomCheck.status !== "ready") {
+    return (
+      <main className="join-page">
+        <section className="join-card">
+          <a className="brand" href="/">
+            <span className="brand-mark">c</span>
+            <span>canvas</span>
+          </a>
+          {roomCheck.status === "checking" ? (
+            <p>Checking this room…</p>
+          ) : (
+            <>
+              <h1>Room unavailable</h1>
+              <p className="form-error">{roomCheck.message}</p>
+              <button
+                className="back-link"
+                type="button"
+                onClick={() => navigate("/")}
+              >
+                Back to home
+              </button>
+            </>
+          )}
+        </section>
+      </main>
+    );
+  }
 
   if (needsPassword) {
     return (
