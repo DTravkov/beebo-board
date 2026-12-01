@@ -4,6 +4,7 @@ import CanvasStage from "../features/whiteboard/components/CanvasStage";
 import ShareModal from "../features/whiteboard/components/ShareModal";
 import Toolbar from "../features/whiteboard/components/Toolbar";
 import { useWhiteboardSocket } from "../features/whiteboard/hooks/useWhiteboardSocket";
+import type { Tool } from "../features/whiteboard/types/board";
 
 type NavigationState = { password?: string; name?: string };
 
@@ -19,6 +20,8 @@ export default function RoomPage() {
   const [name, setName] = useState(navigationState?.name ?? "");
   const [color, setColor] = useState("#20252b");
   const [width, setWidth] = useState(5);
+  const [tool, setTool] = useState<Tool>("select");
+  const [zoom, setZoom] = useState(1);
   const [shareOpen, setShareOpen] = useState(false);
   const roomUrl = useMemo(() => window.location.href.split("#")[0], []);
 
@@ -80,6 +83,8 @@ export default function RoomPage() {
         peerCount={board.peers.length}
         color={color}
         width={width}
+        tool={tool}
+        onToolChange={setTool}
         onColorChange={setColor}
         onWidthChange={setWidth}
         onShare={() => setShareOpen(true)}
@@ -91,10 +96,47 @@ export default function RoomPage() {
           disabled={board.status !== "connected"}
           color={color}
           width={width}
+          zoom={zoom}
+          tool={tool}
           onStrokeStart={board.startStroke}
           onStrokePoints={board.addPoints}
           onStrokeEnd={board.endStroke}
+          onStrokeUpdate={board.updateStroke}
+          onStrokesDelete={board.deleteStrokes}
+          onZoomChange={setZoom}
         />
+        <div className="zoom-controls" aria-label="Canvas zoom controls">
+          <button
+            aria-label="Zoom out"
+            title="Zoom out"
+            onClick={() => setZoom((current) => Math.max(0.2, current / 1.2))}
+          >
+            −
+          </button>
+          <button
+            className="zoom-level"
+            aria-label="Reset zoom to 100 percent"
+            title="Reset zoom"
+            onClick={() => setZoom(1)}
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            aria-label="Zoom in"
+            title="Zoom in"
+            onClick={() => setZoom((current) => Math.min(4, current * 1.2))}
+          >
+            +
+          </button>
+          <span className="zoom-divider" />
+          <button
+            aria-label="Reset zoom"
+            title="Reset zoom"
+            onClick={() => setZoom(1)}
+          >
+            ⛶
+          </button>
+        </div>
         {board.status !== "connected" && (
           <div className="board-message">
             {board.status === "error"
@@ -102,11 +144,6 @@ export default function RoomPage() {
               : "Connecting to your shared space…"}
           </div>
         )}
-      </div>
-      <div className="board-footer">
-        <span>Room <strong>{roomId.slice(0, 8)}</strong></span>
-        <span>{board.peers.map((peer) => peer.name).filter(Boolean).join(" · ") || "Just you for now"}</span>
-        <span>Made for making things</span>
       </div>
       {shareOpen && password && (
         <ShareModal

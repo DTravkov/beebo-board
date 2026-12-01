@@ -130,6 +130,29 @@ class RoomManager:
                     "stroke_id": operation.stroke_id,
                     "client_id": client_id,
                 }
+            elif operation.type == "stroke:update":
+                stroke = self._find_stroke(room["strokes"], operation.stroke.id)
+                if stroke is None:
+                    return
+                updated_stroke = operation.stroke.model_dump()
+                stroke.update(updated_stroke)
+                event = {
+                    "type": "board:stroke_update",
+                    "stroke": updated_stroke,
+                    "client_id": client_id,
+                }
+            elif operation.type == "stroke:delete":
+                deleted_ids = set(operation.stroke_ids)
+                room["strokes"] = [
+                    stroke
+                    for stroke in room["strokes"]
+                    if stroke["id"] not in deleted_ids
+                ]
+                event = {
+                    "type": "board:stroke_delete",
+                    "stroke_ids": operation.stroke_ids,
+                    "client_id": client_id,
+                }
             else:
                 room["strokes"].clear()
                 event = {"type": "board:clear", "client_id": client_id}

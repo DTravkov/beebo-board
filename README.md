@@ -49,6 +49,8 @@ available directly at `http://localhost:8000`. Stop the services with
 - Create a room and protect it with a password.
 - Join by room link and password; each join receives the latest board snapshot.
 - Draw freehand with live stroke synchronization and reconnect snapshot refresh.
+- Select, move, and resize individual strokes; erase strokes by dragging.
+- Pan with the middle mouse button and zoom with the wheel or canvas controls.
 - Clear the shared board.
 - Rooms, presence, and strokes are in-memory and are not durable or shared
   across multiple backend workers.

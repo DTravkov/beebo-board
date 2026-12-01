@@ -7,6 +7,8 @@ export type Stroke = {
   points: Point[];
 };
 
+export type Tool = "select" | "draw" | "eraser";
+
 export type Peer = {
   id: string;
   name: string;
@@ -27,6 +29,8 @@ export type ServerEvent =
       points: Point[];
       client_id: string;
     }
+  | { type: "board:stroke_update"; stroke: Stroke; client_id: string }
+  | { type: "board:stroke_delete"; stroke_ids: string[]; client_id: string }
   | { type: "board:stroke_end"; stroke_id: string; client_id: string }
   | { type: "board:clear"; client_id: string }
   | { type: "presence:sync"; peers: Peer[] }

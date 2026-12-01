@@ -33,8 +33,8 @@ class StrokeStart(BaseModel):
     stroke_id: str = Field(min_length=1, max_length=64)
     color: str = Field(pattern="^#[0-9a-fA-F]{6}$")
     width: float = Field(ge=1, le=24)
-    x: float = Field(ge=0, le=100000)
-    y: float = Field(ge=0, le=100000)
+    x: float = Field(ge=-100000, le=100000)
+    y: float = Field(ge=-100000, le=100000)
 
 
 class StrokePoint(BaseModel):
@@ -42,13 +42,13 @@ class StrokePoint(BaseModel):
 
     type: str = Field(pattern="^stroke:point$")
     stroke_id: str = Field(min_length=1, max_length=64)
-    x: float = Field(ge=0, le=100000)
-    y: float = Field(ge=0, le=100000)
+    x: float = Field(ge=-100000, le=100000)
+    y: float = Field(ge=-100000, le=100000)
 
 
 class CanvasPoint(BaseModel):
-    x: float = Field(ge=0, le=100000)
-    y: float = Field(ge=0, le=100000)
+    x: float = Field(ge=-100000, le=100000)
+    y: float = Field(ge=-100000, le=100000)
 
 
 class StrokePoints(BaseModel):
@@ -66,13 +66,44 @@ class StrokeEnd(BaseModel):
     stroke_id: str = Field(min_length=1, max_length=64)
 
 
+class StrokeData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=64)
+    color: str = Field(pattern="^#[0-9a-fA-F]{6}$")
+    width: float = Field(ge=1, le=24)
+    points: list[CanvasPoint] = Field(min_length=1, max_length=10000)
+
+
+class StrokeUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern="^stroke:update$")
+    stroke: StrokeData
+
+
+class StrokeDelete(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern="^stroke:delete$")
+    stroke_ids: list[str] = Field(min_length=1, max_length=100)
+
+
 class BoardClear(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: str = Field(pattern="^board:clear$")
 
 
-RoomOperation = StrokeStart | StrokePoint | StrokePoints | StrokeEnd | BoardClear
+RoomOperation = (
+    StrokeStart
+    | StrokePoint
+    | StrokePoints
+    | StrokeEnd
+    | StrokeUpdate
+    | StrokeDelete
+    | BoardClear
+)
 
 
 @asynccontextmanager
@@ -157,6 +188,8 @@ def parse_operation(data: object) -> RoomOperation:
         "stroke:point": StrokePoint,
         "stroke:points": StrokePoints,
         "stroke:end": StrokeEnd,
+        "stroke:update": StrokeUpdate,
+        "stroke:delete": StrokeDelete,
         "board:clear": BoardClear,
     }
     model = models.get(message_type)

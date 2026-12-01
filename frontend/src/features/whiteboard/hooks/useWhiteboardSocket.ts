@@ -90,6 +90,23 @@ export function useWhiteboardSocket({
                 );
               }
               break;
+            case "board:stroke_update":
+              if (event.client_id !== clientIdRef.current) {
+                setStrokes((current) =>
+                  current.map((stroke) =>
+                    stroke.id === event.stroke.id ? event.stroke : stroke,
+                  ),
+                );
+              }
+              break;
+            case "board:stroke_delete":
+              if (event.client_id !== clientIdRef.current) {
+                const deletedIds = new Set(event.stroke_ids);
+                setStrokes((current) =>
+                  current.filter((stroke) => !deletedIds.has(stroke.id)),
+                );
+              }
+              break;
             case "board:clear":
               if (event.client_id !== clientIdRef.current) setStrokes([]);
               break;
@@ -182,6 +199,28 @@ export function useWhiteboardSocket({
     [send],
   );
 
+  const updateStroke = useCallback(
+    (stroke: Stroke) => {
+      setStrokes((current) =>
+        current.map((item) => (item.id === stroke.id ? stroke : item)),
+      );
+      send({ type: "stroke:update", stroke });
+    },
+    [send],
+  );
+
+  const deleteStrokes = useCallback(
+    (strokeIds: string[]) => {
+      if (strokeIds.length === 0) return;
+      const deletedIds = new Set(strokeIds);
+      setStrokes((current) =>
+        current.filter((stroke) => !deletedIds.has(stroke.id)),
+      );
+      send({ type: "stroke:delete", stroke_ids: strokeIds });
+    },
+    [send],
+  );
+
   const clearBoard = useCallback(() => {
     setStrokes([]);
     send({ type: "board:clear" });
@@ -196,6 +235,8 @@ export function useWhiteboardSocket({
     startStroke,
     addPoints,
     endStroke,
+    updateStroke,
+    deleteStrokes,
     clearBoard,
   };
 }
