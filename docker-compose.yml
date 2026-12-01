@@ -3,7 +3,7 @@ services:
     build:
       context: ./backend
     environment:
-      FRONTEND_ORIGIN: http://localhost:5173
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:5173}
     ports:
       - "8000:8000"
     healthcheck:
@@ -22,7 +22,7 @@ services:
     build:
       context: ./frontend
       args:
-        VITE_API_URL: ""
+        VITE_API_URL: ${VITE_API_URL:-}
     depends_on:
       backend:
         condition: service_healthy

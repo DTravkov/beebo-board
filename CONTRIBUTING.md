@@ -1,30 +1,34 @@
-# Contributing
+# Contributing to Beebo Board
 
-Keep changes focused, readable, and easy to review. See the [README](README.md) to get started.
+## For newcomers
 
-## Workflow
+Project documentation and guides are still in progress, so some information
+may be incomplete. If anything is unclear, open an issue to ask or discuss it
+before starting substantial work.
 
-1. Create a fresh `feature/short-description` or `fix/short-description` branch.
-2. Make your changes and preserve unrelated work.
-3. Run the relevant checks and update affected documentation.
-4. Open a pull request describing the change and how you tested it. Include screenshots for UI changes.
+## Start with an issue
 
-All changes need human review. Never push directly to `main` or merge your own pull request.
+Before creating a pull request, open an issue using the relevant issue
+template. Describe the problem or proposed change, then wait for maintainers to
+review it and confirm its scope and importance. This helps avoid duplicated or
+out-of-scope work. A pull request opened without a reviewed issue may be
+declined or closed.
 
-## Checks
+## Exception for simple documentation corrections
 
-```sh
-npm --prefix frontend run check
-```
+A small documentation-only correction, such as fixing a typo or broken link,
+does not need an issue first. For larger documentation changes or any other
+contribution, follow the issue-first process above.
 
-Run browser tests for UI or sharing changes, and backend tests for backend changes. Follow the existing code style and format changed files.
+## Pull requests
 
-## Licensing and privacy
+- Link the reviewed issue your pull request addresses, unless it is a simple
+  documentation correction.
+- Use the pull request template and keep all sections; write `N/A` where a
+  section does not apply.
+- Keep changes focused and explain user-visible behavior changes.
+- Add or update tests for behavior changes, and update relevant documentation.
+- Run the backend tests and frontend build before requesting review.
+- Be responsive to review feedback and keep discussions respectful.
 
-Contributions use [Apache-2.0](LICENSE). Preserve copyright and license notices.
-
-Use permissively licensed dependencies, including their transitive dependencies. Pin direct versions and update the relevant lockfile and [third-party notices](THIRD_PARTY_NOTICES.txt) together.
-
-Be respectful. Preserve privacy defaults and keyboard access. Never commit secrets, invitations, private boards, or learner data.
-
-See [AGENTS.md](AGENTS.md) for the detailed repository rules.
+By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).

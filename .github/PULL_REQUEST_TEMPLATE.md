@@ -1,13 +1,21 @@
-## Change
+## Related issue
 
-Describe the problem and resulting behavior. Link the related issue or architecture decision when applicable.
+<!-- Link the reviewed issue, or write "Not needed — simple documentation correction." -->
 
-## Validation
+## Summary
 
-- [ ] Work is on a distinct `feature/` or `fix/` branch.
-- [ ] Relevant checks passed; actual commands/results are listed below.
-- [ ] Dependency and asset licenses were reviewed; required notices were updated if needed.
-- [ ] Privacy, keyboard accessibility, and constrained-network behavior were considered where relevant.
-- [ ] Documentation and known limitations reflect the final implementation.
+<!-- What does this change do, and why? -->
 
-Include screenshots for visible changes and distinguish direct-connection tests from live TURN verification.
+## Changes
+
+<!-- List the main changes. -->
+
+## Verification
+
+- [ ] Documentation updated (if needed)
+- [ ] Tests & CI passed
+
+## Checklist
+
+- [ ] I discussed this change in a reviewed issue, or it is a simple documentation correction.
+- [ ] This pull request follows the contribution guide.

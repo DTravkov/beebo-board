@@ -1,1 +1,0 @@
-"""Feature-first FastAPI application."""
