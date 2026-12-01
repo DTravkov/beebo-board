@@ -3,11 +3,12 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "collaborative-whiteboard"
+name = "beebo-board"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.110,<1.0",
+    "pydantic-settings>=2.2,<3.0",
     "uvicorn[standard]>=0.27,<1.0",
 ]
 

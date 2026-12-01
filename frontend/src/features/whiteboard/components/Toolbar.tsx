@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { CSSProperties } from "react";
 import type { Tool } from "../types/board";
+import { readBoardFile } from "../utils/boardFile";
+import type { BoardContents } from "../utils/boardFile";
 
 type ToolbarProps = {
   status: string;
@@ -12,15 +14,17 @@ type ToolbarProps = {
   onColorChange: (color: string) => void;
   onWidthChange: (width: number) => void;
   onShare: () => void;
-  onClear: () => void;
+  onExport: () => void;
+  onImport: (board: BoardContents) => void;
 };
 
 const colors = ["#34473d", "#e05a47", "#4382d7"];
 const tools: { id: Tool; icon: string; label: string }[] = [
   { id: "select", icon: "↖", label: "Select and move" },
   { id: "pan", icon: "✋︎", label: "Hand and pan" },
-  { id: "draw", icon: "✎", label: "Pen" },
-  { id: "eraser", icon: "⌫", label: "Eraser" },
+  { id: "draw", icon: "✎", label: "Pen (P)" },
+  { id: "eraser", icon: "⌫", label: "Eraser (E)" },
+  { id: "note", icon: "▤", label: "Add note" },
 ];
 
 export default function Toolbar({
@@ -33,18 +37,19 @@ export default function Toolbar({
   onColorChange,
   onWidthChange,
   onShare,
-  onClear,
+  onExport,
+  onImport,
 }: ToolbarProps) {
-  const [confirmClear, setConfirmClear] = useState(false);
+  const [fileError, setFileError] = useState("");
   const connected = status === "connected";
 
-  const clearBoard = () => {
-    if (confirmClear) {
-      onClear();
-      setConfirmClear(false);
-    } else {
-      setConfirmClear(true);
-      window.setTimeout(() => setConfirmClear(false), 3500);
+  const importBoard = async (file: File | undefined) => {
+    if (!file) return;
+    setFileError("");
+    try {
+      onImport(await readBoardFile(file));
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : "Could not import board.");
     }
   };
 
@@ -55,24 +60,47 @@ export default function Toolbar({
           <span className="brand-mark">b</span>
           <span>beebo.</span>
         </a>
-        <div className="board-heading">
-          <span className="workspace-switch">▦ &nbsp; My workspace</span>
-          <span className="heading-divider" />
-          <div className="board-heading-title">
-            <span className="board-title">Board 1</span>
-            <span className="board-meta">
-              <span className={`connection-dot${connected ? " online" : ""}`} />
-              {connected ? "Session only" : status === "error" ? "Connection issue" : "Reconnecting"}
-              <span className="meta-divider">·</span>
-              {peerCount} {peerCount === 1 ? "person" : "people"}
+        <div className="header-actions">
+          {fileError && (
+            <span className="file-status" role="alert" title={fileError}>
+              Import failed
+            </span>
+          )}
+          <button
+            className="share-button"
+            type="button"
+            onClick={onExport}
+            disabled={!connected}
+          >
+            Export
+          </button>
+          <label className={`share-button${connected ? "" : " disabled"}`}>
+            Import
+            <input
+              className="sr-only"
+              type="file"
+              accept=".json,application/json"
+              disabled={!connected}
+              onChange={(event) => {
+                void importBoard(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+          </label>
+          <div className="presence-summary">
+            <span
+              className={`connection-dot${connected ? " online" : ""}`}
+              aria-hidden="true"
+            />
+            <span className="presence-details">
+              <span className="presence-label">
+                {connected ? "Live" : status === "error" ? "Issue" : "Offline"}
+              </span>
+              <span className="presence-count">
+                {peerCount} {peerCount === 1 ? "person" : "people"}
+              </span>
             </span>
           </div>
-        </div>
-        <div className="header-actions">
-          <span className="presence-summary">
-            <span className={`connection-dot${connected ? " online" : ""}`} />
-            {connected ? "Live" : status === "error" ? "Issue" : "Offline"}
-          </span>
           <button className="share-button" onClick={onShare}>
             <span aria-hidden="true">↗</span> Share board
           </button>
@@ -95,15 +123,6 @@ export default function Toolbar({
             </button>
           ))}
         </div>
-        <button
-          className="rail-clear"
-          onClick={clearBoard}
-          type="button"
-          aria-label={confirmClear ? "Confirm clear board" : "Clear board"}
-          title={confirmClear ? "Confirm clear board" : "Clear board"}
-        >
-          <span aria-hidden="true">{confirmClear ? "!" : "⌫"}</span>
-        </button>
       </aside>
       {tool === "draw" && (
         <section className="draw-settings" aria-label="Pen size and color">

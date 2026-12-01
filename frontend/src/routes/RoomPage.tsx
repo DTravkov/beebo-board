@@ -1,12 +1,18 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { checkRoomExists } from "../features/rooms/api/roomsApi";
 import CanvasStage from "../features/whiteboard/components/CanvasStage";
 import ShareModal from "../features/whiteboard/components/ShareModal";
 import Toolbar from "../features/whiteboard/components/Toolbar";
 import { useWhiteboardSocket } from "../features/whiteboard/hooks/useWhiteboardSocket";
 import type { Tool } from "../features/whiteboard/types/board";
+import { downloadBoardFile } from "../features/whiteboard/utils/boardFile";
 
 type NavigationState = { password?: string; name?: string };
+type RoomCheckState =
+  | { status: "checking" }
+  | { status: "ready" }
+  | { status: "error"; message: string };
 
 export default function RoomPage() {
   const { roomId = "" } = useParams();
@@ -16,6 +22,9 @@ export default function RoomPage() {
   const [password, setPassword] = useState<string | null>(
     navigationState?.password ?? null,
   );
+  const [roomCheck, setRoomCheck] = useState<RoomCheckState>({
+    status: "checking",
+  });
   const [passwordInput, setPasswordInput] = useState("");
   const [name, setName] = useState(navigationState?.name ?? "");
   const [color, setColor] = useState("#34473d");
@@ -25,7 +34,57 @@ export default function RoomPage() {
   const [shareOpen, setShareOpen] = useState(false);
   const roomUrl = useMemo(() => window.location.href.split("#")[0], []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    setRoomCheck({ status: "checking" });
+    checkRoomExists(roomId, controller.signal)
+      .then(() => setRoomCheck({ status: "ready" }))
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setRoomCheck({
+          status: "error",
+          message:
+            error instanceof Error
+              ? error.message
+              : "Could not verify this room. Please try again.",
+        });
+      });
+    return () => controller.abort();
+  }, [roomId]);
+
   const board = useWhiteboardSocket({ roomId, password, name: name || "Guest" });
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || shareOpen) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.closest("input, textarea, select, [contenteditable='true']"))
+      ) {
+        return;
+      }
+
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "z"
+      ) {
+        if (board.status === "connected" && board.undo()) event.preventDefault();
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+
+      const key = event.key.toLowerCase();
+      if (key === "e") setTool("eraser");
+      if (key === "p") setTool("draw");
+      if (key === "s") setTool("select");
+      if (key === "n") setTool("note");
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [board.status, board.undo, shareOpen]);
   const needsPassword =
     password === null ||
     (board.status === "error" && board.error?.includes("password"));
@@ -35,6 +94,34 @@ export default function RoomPage() {
     setPassword(passwordInput);
     setPasswordInput("");
   };
+
+  if (roomCheck.status !== "ready") {
+    return (
+      <main className="join-page">
+        <section className="join-card">
+          <a className="brand" href="/">
+            <span className="brand-mark">c</span>
+            <span>canvas</span>
+          </a>
+          {roomCheck.status === "checking" ? (
+            <p>Checking this room…</p>
+          ) : (
+            <>
+              <h1>Room unavailable</h1>
+              <p className="form-error">{roomCheck.message}</p>
+              <button
+                className="back-link"
+                type="button"
+                onClick={() => navigate("/")}
+              >
+                Back to home
+              </button>
+            </>
+          )}
+        </section>
+      </main>
+    );
+  }
 
   if (needsPassword) {
     return (
@@ -88,11 +175,21 @@ export default function RoomPage() {
         onColorChange={setColor}
         onWidthChange={setWidth}
         onShare={() => setShareOpen(true)}
-        onClear={board.clearBoard}
+        onExport={() => downloadBoardFile(board.strokes, board.notes, roomId)}
+        onImport={(replacement) => {
+          if (
+            (board.strokes.length === 0 && board.notes.length === 0) ||
+            window.confirm("Replace the current board with the imported board?")
+          ) {
+            board.replaceBoard(replacement);
+          }
+        }}
       />
       <div className="board-frame">
         <CanvasStage
           strokes={board.strokes}
+          notes={board.notes}
+          remoteCursors={board.remoteCursors}
           disabled={board.status !== "connected"}
           color={color}
           width={width}
@@ -103,7 +200,14 @@ export default function RoomPage() {
           onStrokeEnd={board.endStroke}
           onStrokeUpdate={board.updateStroke}
           onStrokesDelete={board.deleteStrokes}
+          onEraseStart={board.beginErase}
+          onEraseEnd={board.endErase}
+          onNoteCreate={board.createNote}
+          onNoteUpdate={board.updateNote}
+          onNoteDelete={board.deleteNote}
           onZoomChange={setZoom}
+          onCursorMove={board.sendCursorPosition}
+          onCursorLeave={board.leaveCursor}
         />
         <div className="zoom-controls" aria-label="Canvas zoom controls">
           <button
