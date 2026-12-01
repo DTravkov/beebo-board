@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCanvasInteractions } from "../hooks/useCanvasInteractions";
 import { useRemoteCursorInterpolation } from "../hooks/useRemoteCursorInterpolation";
-import type { Point, RemoteCursor, Stroke, Tool } from "../types/board";
+import NoteOverlay from "./NoteOverlay";
+import type { Note, Point, RemoteCursor, Stroke, Tool } from "../types/board";
 import {
   boundsIntersect,
   handlePoints,
@@ -11,6 +12,7 @@ import type { Bounds } from "../utils/canvasGeometry";
 
 type CanvasStageProps = {
   strokes: Stroke[];
+  notes: Note[];
   remoteCursors: RemoteCursor[];
   disabled: boolean;
   color: string;
@@ -22,6 +24,11 @@ type CanvasStageProps = {
   onStrokeEnd: (strokeId: string) => void;
   onStrokeUpdate: (stroke: Stroke) => void;
   onStrokesDelete: (strokeIds: string[]) => void;
+  onEraseStart: () => void;
+  onEraseEnd: () => void;
+  onNoteCreate: (note: Note) => void;
+  onNoteUpdate: (note: Note) => void;
+  onNoteDelete: (noteId: string) => void;
   onZoomChange: (zoom: number) => void;
   onCursorMove: (point: Point) => void;
   onCursorLeave: () => void;
@@ -261,6 +268,7 @@ function drawScene(
 
 export default function CanvasStage({
   strokes,
+  notes,
   remoteCursors,
   disabled,
   color,
@@ -272,12 +280,19 @@ export default function CanvasStage({
   onStrokeEnd,
   onStrokeUpdate,
   onStrokesDelete,
+  onEraseStart,
+  onEraseEnd,
+  onNoteCreate,
+  onNoteUpdate,
+  onNoteDelete,
   onZoomChange,
   onCursorMove,
   onCursorLeave,
 }: CanvasStageProps) {
   const interpolateCursors = useRemoteCursorInterpolation(remoteCursors);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const notesLayerRef = useRef<HTMLDivElement>(null);
   const renderFrameRef = useRef<number | null>(null);
   const strokeCacheRef = useRef<Map<string, CachedStroke>>(new Map());
   const canvasSizeRef = useRef<CanvasSize>({ width: 0, height: 0 });
@@ -289,6 +304,7 @@ export default function CanvasStage({
     width: 0,
     height: 0,
   });
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
 
   canvasSizeRef.current = canvasSize;
   strokesRef.current = strokes;
@@ -317,13 +333,35 @@ export default function CanvasStage({
         interactions.previewStrokeRef.current,
         displayedCursors,
       );
+      const notesLayer = notesLayerRef.current;
+      if (notesLayer) {
+        const { x, y } = interactions.panRef.current;
+        notesLayer.style.transform = `translate(${x}px, ${y}px) scale(${interactions.zoomRef.current})`;
+      }
       if (moving) renderFrameRef.current = requestAnimationFrame(render);
     };
     renderFrameRef.current = requestAnimationFrame(render);
   }, []);
 
+  const createCanvasNote = useCallback(
+    (point: Point) => {
+      const note: Note = {
+        id: crypto.randomUUID(),
+        x: point.x,
+        y: point.y,
+        width: 220,
+        height: 160,
+        text: "",
+        color: "#fff3b0",
+      };
+      onNoteCreate(note);
+      setEditingNoteId(note.id);
+    },
+    [onNoteCreate],
+  );
+
   const interactions = useCanvasInteractions({
-    canvasRef,
+    viewportRef: stageRef,
     strokes,
     disabled,
     color,
@@ -335,6 +373,9 @@ export default function CanvasStage({
     onStrokeEnd,
     onStrokeUpdate,
     onStrokesDelete,
+    onEraseStart,
+    onEraseEnd,
+    onNoteCreate: createCanvasNote,
     onZoomChange,
     onCursorMove,
     onCursorLeave,
@@ -343,15 +384,15 @@ export default function CanvasStage({
   interactionsRef.current = interactions;
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const stage = stageRef.current;
+    if (!stage) return;
     const resizeObserver = new ResizeObserver(([entry]) => {
       setCanvasSize({
         width: entry.contentRect.width,
         height: entry.contentRect.height,
       });
     });
-    resizeObserver.observe(canvas);
+    resizeObserver.observe(stage);
     return () => resizeObserver.disconnect();
   }, []);
 
@@ -375,7 +416,7 @@ export default function CanvasStage({
 
   useEffect(() => {
     requestRender();
-  }, [remoteCursors, requestRender]);
+  }, [notes, remoteCursors, requestRender]);
 
   useEffect(
     () => () => {
@@ -388,16 +429,33 @@ export default function CanvasStage({
   );
 
   return (
-    <canvas
-      ref={canvasRef}
-      className={`board-canvas board-canvas-${tool}${disabled ? " board-canvas-disabled" : ""}`}
-      aria-label="Shared whiteboard drawing area"
-      onPointerDown={interactions.handlePointerDown}
-      onPointerMove={interactions.handlePointerMove}
-      onPointerUp={interactions.handlePointerUp}
-      onPointerCancel={interactions.handlePointerUp}
-      onPointerLeave={interactions.handlePointerLeave}
-      onContextMenu={(event) => event.preventDefault()}
-    />
+    <div className="canvas-stage" ref={stageRef}>
+      <canvas
+        ref={canvasRef}
+        className={`board-canvas board-canvas-${tool}${disabled ? " board-canvas-disabled" : ""}`}
+        aria-label="Shared whiteboard drawing area"
+        onPointerDown={interactions.handlePointerDown}
+        onPointerMove={interactions.handlePointerMove}
+        onPointerUp={interactions.handlePointerUp}
+        onPointerCancel={interactions.handlePointerUp}
+        onPointerLeave={interactions.handlePointerLeave}
+        onContextMenu={(event) => event.preventDefault()}
+      />
+      <div
+        className={`notes-layer${disabled ? " notes-layer-disabled" : ""}`}
+        ref={notesLayerRef}
+      >
+        {notes.map((note) => (
+          <NoteOverlay
+            key={note.id}
+            note={note}
+            zoom={zoom}
+            autoFocus={editingNoteId === note.id}
+            onUpdate={onNoteUpdate}
+            onDelete={onNoteDelete}
+          />
+        ))}
+      </div>
+    </div>
   );
 }

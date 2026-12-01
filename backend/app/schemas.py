@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class RoomCreate(BaseModel):
@@ -21,6 +21,18 @@ class StrokeData(BaseModel):
     color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
     width: float = Field(ge=1, le=24)
     points: list[CanvasPoint] = Field(min_length=1, max_length=10000)
+
+
+class NoteData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=64)
+    x: float = Field(ge=-100000, le=100000)
+    y: float = Field(ge=-100000, le=100000)
+    width: float = Field(ge=80, le=2000)
+    height: float = Field(ge=80, le=2000)
+    text: str = Field(max_length=10000)
+    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
 
 
 class JoinMessage(BaseModel):
@@ -81,10 +93,25 @@ class StrokeDelete(BaseModel):
     stroke_ids: list[str] = Field(min_length=1, max_length=100)
 
 
-class BoardClear(BaseModel):
+class NoteCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    type: str = Field(pattern=r"^board:clear$")
+    type: str = Field(pattern=r"^note:create$")
+    note: NoteData
+
+
+class NoteUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^note:update$")
+    note: NoteData
+
+
+class NoteDelete(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^note:delete$")
+    note_id: str = Field(min_length=1, max_length=64)
 
 
 class BoardReplace(BaseModel):
@@ -92,6 +119,7 @@ class BoardReplace(BaseModel):
 
     type: str = Field(pattern=r"^board:replace$")
     strokes: list[StrokeData] = Field(max_length=10000)
+    notes: list[NoteData] = Field(default_factory=list, max_length=10000)
 
     @field_validator("strokes")
     @classmethod
@@ -100,6 +128,22 @@ class BoardReplace(BaseModel):
         if len(ids) != len(set(ids)):
             raise ValueError("Duplicate stroke IDs")
         return strokes
+
+    @field_validator("notes")
+    @classmethod
+    def validate_note_ids(cls, notes: list[NoteData]) -> list[NoteData]:
+        ids = [note.id for note in notes]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Duplicate note IDs")
+        return notes
+
+    @model_validator(mode="after")
+    def validate_unique_item_ids(self) -> "BoardReplace":
+        ids = [stroke.id for stroke in self.strokes]
+        ids.extend(note.id for note in self.notes)
+        if len(ids) != len(set(ids)):
+            raise ValueError("Duplicate board item IDs")
+        return self
 
 
 class CursorMove(BaseModel):
@@ -124,6 +168,8 @@ RoomOperation = (
     | StrokeEnd
     | StrokeUpdate
     | StrokeDelete
-    | BoardClear
+    | NoteCreate
+    | NoteUpdate
+    | NoteDelete
     | BoardReplace
 )

@@ -4,11 +4,13 @@ from fastapi import APIRouter, Depends, Path, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
 from app.schemas import (
-    BoardClear,
     BoardReplace,
     CursorLeave,
     CursorMove,
     JoinMessage,
+    NoteCreate,
+    NoteDelete,
+    NoteUpdate,
     PresenceMessage,
     RoomOperation,
     StrokeDelete,
@@ -34,7 +36,9 @@ OPERATION_MODELS = {
     "stroke:end": StrokeEnd,
     "stroke:update": StrokeUpdate,
     "stroke:delete": StrokeDelete,
-    "board:clear": BoardClear,
+    "note:create": NoteCreate,
+    "note:update": NoteUpdate,
+    "note:delete": NoteDelete,
     "board:replace": BoardReplace,
 }
 

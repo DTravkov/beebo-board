@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { CSSProperties } from "react";
 import type { Tool } from "../types/board";
-import type { Stroke } from "../types/board";
 import { readBoardFile } from "../utils/boardFile";
+import type { BoardContents } from "../utils/boardFile";
 
 type ToolbarProps = {
   status: string;
@@ -14,17 +14,17 @@ type ToolbarProps = {
   onColorChange: (color: string) => void;
   onWidthChange: (width: number) => void;
   onShare: () => void;
-  onClear: () => void;
   onExport: () => void;
-  onImport: (strokes: Stroke[]) => void;
+  onImport: (board: BoardContents) => void;
 };
 
 const colors = ["#34473d", "#e05a47", "#4382d7"];
 const tools: { id: Tool; icon: string; label: string }[] = [
   { id: "select", icon: "↖", label: "Select and move" },
   { id: "pan", icon: "✋︎", label: "Hand and pan" },
-  { id: "draw", icon: "✎", label: "Pen" },
-  { id: "eraser", icon: "⌫", label: "Eraser" },
+  { id: "draw", icon: "✎", label: "Pen (P)" },
+  { id: "eraser", icon: "⌫", label: "Eraser (E)" },
+  { id: "note", icon: "▤", label: "Add note" },
 ];
 
 export default function Toolbar({
@@ -37,11 +37,9 @@ export default function Toolbar({
   onColorChange,
   onWidthChange,
   onShare,
-  onClear,
   onExport,
   onImport,
 }: ToolbarProps) {
-  const [confirmClear, setConfirmClear] = useState(false);
   const [fileError, setFileError] = useState("");
   const connected = status === "connected";
 
@@ -52,16 +50,6 @@ export default function Toolbar({
       onImport(await readBoardFile(file));
     } catch (error) {
       setFileError(error instanceof Error ? error.message : "Could not import board.");
-    }
-  };
-
-  const clearBoard = () => {
-    if (confirmClear) {
-      onClear();
-      setConfirmClear(false);
-    } else {
-      setConfirmClear(true);
-      window.setTimeout(() => setConfirmClear(false), 3500);
     }
   };
 
@@ -135,15 +123,6 @@ export default function Toolbar({
             </button>
           ))}
         </div>
-        <button
-          className="rail-clear"
-          onClick={clearBoard}
-          type="button"
-          aria-label={confirmClear ? "Confirm clear board" : "Clear board"}
-          title={confirmClear ? "Confirm clear board" : "Clear board"}
-        >
-          <span aria-hidden="true">{confirmClear ? "!" : "⌫"}</span>
-        </button>
       </aside>
       {tool === "draw" && (
         <section className="draw-settings" aria-label="Pen size and color">

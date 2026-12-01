@@ -4,8 +4,11 @@ from typing import Any, Protocol
 
 from app.core.security import verify_password
 from app.schemas import (
-    BoardClear,
     BoardReplace,
+    NoteCreate,
+    NoteData,
+    NoteDelete,
+    NoteUpdate,
     RoomOperation,
     StrokeDelete,
     StrokeEnd,
@@ -49,9 +52,36 @@ class Stroke:
 
 
 @dataclass
+class RoomNote:
+    id: str
+    x: float
+    y: float
+    width: float
+    height: float
+    text: str
+    color: str
+
+    @classmethod
+    def from_data(cls, note: NoteData) -> "RoomNote":
+        return cls(**note.model_dump())
+
+    def model_dump(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "x": self.x,
+            "y": self.y,
+            "width": self.width,
+            "height": self.height,
+            "text": self.text,
+            "color": self.color,
+        }
+
+
+@dataclass
 class Room:
     password_hash: str
     strokes: list[Stroke] = field(default_factory=list)
+    notes: list[RoomNote] = field(default_factory=list)
     clients: dict[str, RoomClient] = field(default_factory=dict)
 
 
@@ -79,6 +109,7 @@ class RoomService:
             snapshot = {
                 "type": "room:snapshot",
                 "strokes": [stroke.model_dump() for stroke in room.strokes],
+                "notes": [note.model_dump() for note in room.notes],
                 "peers": self._peers(room),
             }
             peers_event = {"type": "presence:sync", "peers": self._peers(room)}
@@ -151,6 +182,10 @@ class RoomService:
         self, room: Room, client_id: str, operation: RoomOperation
     ) -> dict[str, Any] | None:
         if isinstance(operation, StrokeStart):
+            if self._find_stroke(room.strokes, operation.stroke_id) is not None:
+                return None
+            if self._find_note(room.notes, operation.stroke_id) is not None:
+                return None
             stroke = Stroke(
                 id=operation.stroke_id,
                 color=operation.color,
@@ -218,9 +253,39 @@ class RoomService:
                 "stroke_ids": operation.stroke_ids,
                 "client_id": client_id,
             }
-        if isinstance(operation, BoardClear):
-            room.strokes.clear()
-            return {"type": "board:clear", "client_id": client_id}
+        if isinstance(operation, NoteCreate):
+            if self._find_note(room.notes, operation.note.id) is not None:
+                return None
+            if self._find_stroke(room.strokes, operation.note.id) is not None:
+                return None
+            note = RoomNote.from_data(operation.note)
+            room.notes.append(note)
+            return {
+                "type": "board:note_create",
+                "note": note.model_dump(),
+                "client_id": client_id,
+            }
+        if isinstance(operation, NoteUpdate):
+            note = self._find_note(room.notes, operation.note.id)
+            if note is None:
+                return None
+            updated = RoomNote.from_data(operation.note)
+            room.notes[room.notes.index(note)] = updated
+            return {
+                "type": "board:note_update",
+                "note": updated.model_dump(),
+                "client_id": client_id,
+            }
+        if isinstance(operation, NoteDelete):
+            note = self._find_note(room.notes, operation.note_id)
+            if note is None:
+                return None
+            room.notes.remove(note)
+            return {
+                "type": "board:note_delete",
+                "note_id": operation.note_id,
+                "client_id": client_id,
+            }
         if isinstance(operation, BoardReplace):
             room.strokes = [
                 Stroke(
@@ -231,9 +296,11 @@ class RoomService:
                 )
                 for stroke in operation.strokes
             ]
+            room.notes = [RoomNote.from_data(note) for note in operation.notes]
             return {
                 "type": "board:replace",
                 "strokes": [stroke.model_dump() for stroke in room.strokes],
+                "notes": [note.model_dump() for note in room.notes],
                 "client_id": client_id,
             }
         return None
@@ -244,6 +311,10 @@ class RoomService:
             (stroke for stroke in reversed(strokes) if stroke.id == stroke_id),
             None,
         )
+
+    @staticmethod
+    def _find_note(notes: list[RoomNote], note_id: str) -> RoomNote | None:
+        return next((note for note in reversed(notes) if note.id == note_id), None)
 
     @staticmethod
     def _peers(room: Room) -> list[dict[str, str]]:

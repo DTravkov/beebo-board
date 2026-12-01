@@ -41,6 +41,14 @@ Open **[http://localhost:5173](http://localhost:5173/)**.
 - **Backend:** Python, FastAPI, and WebSockets
 - **Deployment:** Docker, Docker Compose and Nginx
 
+## Board tools
+
+Use **P** for pen and **E** for eraser. **Ctrl+Z** (or **Cmd+Z** on Mac)
+undoes your latest supported edit; that undo is shared with the room. Choose
+**Add note**, then click the canvas to create one; drag its header to move it
+and its lower-right handle to resize it. Exports include notes, and existing
+stroke-only board files remain importable.
+
 ## DPG Compliance
 
 We tried our best to ensure compliance to Apache-2.0 License and to [Digital Public Goods Standard](https://digitalpublicgoods.net/standard).

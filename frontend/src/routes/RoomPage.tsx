@@ -6,7 +6,6 @@ import ShareModal from "../features/whiteboard/components/ShareModal";
 import Toolbar from "../features/whiteboard/components/Toolbar";
 import { useWhiteboardSocket } from "../features/whiteboard/hooks/useWhiteboardSocket";
 import type { Tool } from "../features/whiteboard/types/board";
-import type { Stroke } from "../features/whiteboard/types/board";
 import { downloadBoardFile } from "../features/whiteboard/utils/boardFile";
 
 type NavigationState = { password?: string; name?: string };
@@ -54,6 +53,38 @@ export default function RoomPage() {
   }, [roomId]);
 
   const board = useWhiteboardSocket({ roomId, password, name: name || "Guest" });
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || shareOpen) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.closest("input, textarea, select, [contenteditable='true']"))
+      ) {
+        return;
+      }
+
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "z"
+      ) {
+        if (board.status === "connected" && board.undo()) event.preventDefault();
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+
+      const key = event.key.toLowerCase();
+      if (key === "e") setTool("eraser");
+      if (key === "p") setTool("draw");
+      if (key === "s") setTool("select");
+      if (key === "n") setTool("note");
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [board.status, board.undo, shareOpen]);
   const needsPassword =
     password === null ||
     (board.status === "error" && board.error?.includes("password"));
@@ -144,20 +175,20 @@ export default function RoomPage() {
         onColorChange={setColor}
         onWidthChange={setWidth}
         onShare={() => setShareOpen(true)}
-        onClear={board.clearBoard}
-        onExport={() => downloadBoardFile(board.strokes, roomId)}
-        onImport={(strokes: Stroke[]) => {
+        onExport={() => downloadBoardFile(board.strokes, board.notes, roomId)}
+        onImport={(replacement) => {
           if (
-            board.strokes.length === 0 ||
+            (board.strokes.length === 0 && board.notes.length === 0) ||
             window.confirm("Replace the current board with the imported board?")
           ) {
-            board.replaceBoard(strokes);
+            board.replaceBoard(replacement);
           }
         }}
       />
       <div className="board-frame">
         <CanvasStage
           strokes={board.strokes}
+          notes={board.notes}
           remoteCursors={board.remoteCursors}
           disabled={board.status !== "connected"}
           color={color}
@@ -169,6 +200,11 @@ export default function RoomPage() {
           onStrokeEnd={board.endStroke}
           onStrokeUpdate={board.updateStroke}
           onStrokesDelete={board.deleteStrokes}
+          onEraseStart={board.beginErase}
+          onEraseEnd={board.endErase}
+          onNoteCreate={board.createNote}
+          onNoteUpdate={board.updateNote}
+          onNoteDelete={board.deleteNote}
           onZoomChange={setZoom}
           onCursorMove={board.sendCursorPosition}
           onCursorLeave={board.leaveCursor}

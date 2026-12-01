@@ -278,6 +278,15 @@ def test_stroke_updates_and_deletes_are_shared_and_saved() -> None:
 
 
 def test_board_replace_broadcast_and_snapshot() -> None:
+    replacement_note = {
+        "id": "imported-note",
+        "x": 50,
+        "y": 60,
+        "width": 220,
+        "height": 160,
+        "text": "Imported",
+        "color": "#fff3b0",
+    }
     replacement = [
         {
             "id": "imported-a",
@@ -312,7 +321,13 @@ def test_board_replace_broadcast_and_snapshot() -> None:
                 second.receive_json()
                 first.receive_json()
 
-                first.send_json({"type": "board:replace", "strokes": replacement})
+                first.send_json(
+                    {
+                        "type": "board:replace",
+                        "strokes": replacement,
+                        "notes": [replacement_note],
+                    }
+                )
                 event = second.receive_json()
                 assert event["type"] == "board:replace"
                 assert event["strokes"] == [
@@ -322,6 +337,9 @@ def test_board_replace_broadcast_and_snapshot() -> None:
                         "width": 8.0,
                         "points": [{"x": 10.0, "y": 20.0}, {"x": 30.0, "y": 40.0}],
                     }
+                ]
+                assert event["notes"] == [
+                    {**replacement_note, "x": 50.0, "y": 60.0, "width": 220.0, "height": 160.0}
                 ]
 
         with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
@@ -333,7 +351,75 @@ def test_board_replace_broadcast_and_snapshot() -> None:
                     "client_id": "client-c",
                 }
             )
-            assert socket.receive_json()["strokes"][0]["id"] == "imported-a"
+            snapshot = socket.receive_json()
+            assert snapshot["strokes"][0]["id"] == "imported-a"
+            assert snapshot["notes"][0]["id"] == "imported-note"
+
+
+def test_notes_are_synced_and_saved() -> None:
+    note = {
+        "id": "note-a",
+        "x": 20,
+        "y": 30,
+        "width": 220,
+        "height": 160,
+        "text": "first",
+        "color": "#fff3b0",
+    }
+    with TestClient(app) as client:
+        room_id = client.post(
+            "/api/rooms", json={"password": "team-secret"}
+        ).json()["room_id"]
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as first:
+            first.send_json(
+                {
+                    "type": "join",
+                    "password": "team-secret",
+                    "name": "Alex",
+                    "client_id": "client-a",
+                }
+            )
+            first.receive_json()
+            with client.websocket_connect(f"/ws/rooms/{room_id}") as second:
+                second.send_json(
+                    {
+                        "type": "join",
+                        "password": "team-secret",
+                        "name": "Sam",
+                        "client_id": "client-b",
+                    }
+                )
+                second.receive_json()
+                first.receive_json()
+
+                first.send_json({"type": "note:create", "note": note})
+                created = second.receive_json()
+                assert created["type"] == "board:note_create"
+                assert created["note"]["text"] == "first"
+
+                updated_note = {**note, "text": "updated"}
+                first.send_json({"type": "note:update", "note": updated_note})
+                updated = second.receive_json()
+                assert updated["type"] == "board:note_update"
+                assert updated["note"]["text"] == "updated"
+
+                first.send_json({"type": "note:delete", "note_id": "note-a"})
+                assert second.receive_json() == {
+                    "type": "board:note_delete",
+                    "note_id": "note-a",
+                    "client_id": "client-a",
+                }
+
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
+            socket.send_json(
+                {
+                    "type": "join",
+                    "password": "team-secret",
+                    "name": "Taylor",
+                    "client_id": "client-c",
+                }
+            )
+            assert socket.receive_json()["notes"] == []
 
 
 def test_board_replace_rejects_duplicate_stroke_ids() -> None:
@@ -366,6 +452,27 @@ def test_board_replace_rejects_duplicate_stroke_ids() -> None:
             )
             socket.receive_json()
             socket.send_json({"type": "board:replace", "strokes": duplicate})
+            assert socket.receive_json() == {
+                "type": "error",
+                "message": "Invalid room message",
+            }
+            socket.send_json(
+                {
+                    "type": "board:replace",
+                    "strokes": [duplicate[0]],
+                    "notes": [
+                        {
+                            "id": "duplicate",
+                            "x": 0,
+                            "y": 0,
+                            "width": 220,
+                            "height": 160,
+                            "text": "collision",
+                            "color": "#fff3b0",
+                        }
+                    ],
+                }
+            )
             assert socket.receive_json() == {
                 "type": "error",
                 "message": "Invalid room message",
