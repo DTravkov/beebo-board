@@ -1,0 +1,113 @@
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class RoomCreate(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
+class RoomRead(BaseModel):
+    room_id: str
+
+
+class CanvasPoint(BaseModel):
+    x: float = Field(ge=-100000, le=100000)
+    y: float = Field(ge=-100000, le=100000)
+
+
+class StrokeData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=64)
+    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    width: float = Field(ge=1, le=24)
+    points: list[CanvasPoint] = Field(min_length=1, max_length=10000)
+
+
+class JoinMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^join$")
+    password: str = Field(min_length=1, max_length=128)
+    name: str = Field(default="Guest", min_length=1, max_length=32)
+    client_id: str = Field(min_length=1, max_length=64)
+
+
+class StrokeStart(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^stroke:start$")
+    stroke_id: str = Field(min_length=1, max_length=64)
+    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    width: float = Field(ge=1, le=24)
+    x: float = Field(ge=-100000, le=100000)
+    y: float = Field(ge=-100000, le=100000)
+
+
+class StrokePoint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^stroke:point$")
+    stroke_id: str = Field(min_length=1, max_length=64)
+    x: float = Field(ge=-100000, le=100000)
+    y: float = Field(ge=-100000, le=100000)
+
+
+class StrokePoints(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^stroke:points$")
+    stroke_id: str = Field(min_length=1, max_length=64)
+    points: list[CanvasPoint] = Field(min_length=1, max_length=100)
+
+
+class StrokeEnd(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^stroke:end$")
+    stroke_id: str = Field(min_length=1, max_length=64)
+
+
+class StrokeUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^stroke:update$")
+    stroke: StrokeData
+
+
+class StrokeDelete(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^stroke:delete$")
+    stroke_ids: list[str] = Field(min_length=1, max_length=100)
+
+
+class BoardClear(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^board:clear$")
+
+
+class CursorMove(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^presence:cursor$")
+    x: float = Field(ge=-100000, le=100000)
+    y: float = Field(ge=-100000, le=100000)
+
+
+class CursorLeave(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^presence:cursor_leave$")
+
+
+PresenceMessage = CursorMove | CursorLeave
+RoomOperation = (
+    StrokeStart
+    | StrokePoint
+    | StrokePoints
+    | StrokeEnd
+    | StrokeUpdate
+    | StrokeDelete
+    | BoardClear
+)

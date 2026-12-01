@@ -1,12 +1,11 @@
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from app.main import app, rooms
+from app.main import app
 import pytest
 
 
 def test_room_password_and_board_snapshot() -> None:
-    rooms._rooms.clear()
     with TestClient(app) as client:
         created = client.post("/api/rooms", json={"password": "team-secret"})
         assert created.status_code == 201
@@ -69,7 +68,6 @@ def test_room_password_and_board_snapshot() -> None:
 
 
 def test_board_operations_broadcast_to_other_peers() -> None:
-    rooms._rooms.clear()
     with TestClient(app) as client:
         room_id = client.post(
             "/api/rooms", json={"password": "team-secret"}
@@ -120,7 +118,6 @@ def test_board_operations_broadcast_to_other_peers() -> None:
 
 
 def test_cursor_presence_is_relayed_but_not_saved_to_snapshot() -> None:
-    rooms._rooms.clear()
     with TestClient(app) as client:
         room_id = client.post(
             "/api/rooms", json={"password": "team-secret"}
@@ -181,7 +178,6 @@ def test_cursor_presence_is_relayed_but_not_saved_to_snapshot() -> None:
 
 
 def test_invalid_cursor_presence_is_rejected() -> None:
-    rooms._rooms.clear()
     with TestClient(app) as client:
         room_id = client.post(
             "/api/rooms", json={"password": "team-secret"}
@@ -207,7 +203,6 @@ def test_invalid_cursor_presence_is_rejected() -> None:
 
 
 def test_stroke_updates_and_deletes_are_shared_and_saved() -> None:
-    rooms._rooms.clear()
     with TestClient(app) as client:
         room_id = client.post(
             "/api/rooms", json={"password": "team-secret"}
@@ -283,7 +278,6 @@ def test_stroke_updates_and_deletes_are_shared_and_saved() -> None:
 
 
 def test_room_rejects_wrong_password() -> None:
-    rooms._rooms.clear()
     with TestClient(app) as client:
         room_id = client.post(
             "/api/rooms", json={"password": "correct-password"}
