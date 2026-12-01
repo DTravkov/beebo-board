@@ -15,9 +15,10 @@ type ToolbarProps = {
   onClear: () => void;
 };
 
-const colors = ["#20252b", "#e05a47", "#4382d7", "#83a84d"];
+const colors = ["#34473d", "#e05a47", "#4382d7"];
 const tools: { id: Tool; icon: string; label: string }[] = [
   { id: "select", icon: "↖", label: "Select and move" },
+  { id: "pan", icon: "✋︎", label: "Hand and pan" },
   { id: "draw", icon: "✎", label: "Pen" },
   { id: "eraser", icon: "⌫", label: "Eraser" },
 ];
@@ -78,8 +79,8 @@ export default function Toolbar({
         </div>
       </header>
 
-      <aside className="tool-dock" aria-label="Whiteboard tools">
-        <div className="tool-buttons">
+      <aside className="workspace-rail" aria-label="Whiteboard tools">
+        <div className="rail-tools">
           {tools.map((option) => (
             <button
               key={option.id}
@@ -87,41 +88,67 @@ export default function Toolbar({
               onClick={() => onToolChange(option.id)}
               aria-label={option.label}
               aria-pressed={tool === option.id}
+              type="button"
               title={option.label}
             >
               <span aria-hidden="true">{option.icon}</span>
             </button>
           ))}
         </div>
-        <span className="dock-divider" />
-        <div className="color-options" aria-label="Ink color">
-          {colors.map((option) => (
-            <button
-              key={option}
-              className={`color-swatch${color === option ? " selected" : ""}`}
-              style={{ "--swatch": option } as CSSProperties}
-              onClick={() => onColorChange(option)}
-              aria-label={`Set ink color ${option}`}
-              aria-pressed={color === option}
-              title={`Ink ${option}`}
-            />
-          ))}
-        </div>
-        <label className="width-control">
-          <span className="sr-only">Pen size</span>
-          <input
-            type="range"
-            min="2"
-            max="18"
-            value={width}
-            onChange={(event) => onWidthChange(Number(event.target.value))}
-          />
-          <span className="width-caption">{width}px</span>
-        </label>
-        <button className="clear-tool" onClick={clearBoard}>
-          {confirmClear ? "Confirm clear?" : "Clear board"}
+        <button
+          className="rail-clear"
+          onClick={clearBoard}
+          type="button"
+          aria-label={confirmClear ? "Confirm clear board" : "Clear board"}
+          title={confirmClear ? "Confirm clear board" : "Clear board"}
+        >
+          <span aria-hidden="true">{confirmClear ? "!" : "⌫"}</span>
         </button>
       </aside>
+      {tool === "draw" && (
+        <section className="draw-settings" aria-label="Pen size and color">
+          <div className="draw-settings-title">
+            <span className="pen-badge" aria-hidden="true">✎</span>
+            <span>Pen settings</span>
+          </div>
+          <label className="width-control">
+            <span className="width-label">
+              <span>Pen size</span>
+              <span>{width}px</span>
+            </span>
+            <input
+              type="range"
+              min="2"
+              max="18"
+              value={width}
+              onChange={(event) => onWidthChange(Number(event.target.value))}
+            />
+          </label>
+          <div className="color-options" aria-label="Ink color">
+            {colors.map((option) => (
+              <button
+                key={option}
+                className={`color-swatch${color === option ? " selected" : ""}`}
+                style={{ "--swatch": option } as CSSProperties}
+                onClick={() => onColorChange(option)}
+                aria-label={`Set ink color ${option}`}
+                aria-pressed={color === option}
+                type="button"
+                title={`Ink ${option}`}
+              />
+            ))}
+            <label className="color-wheel-button" title="Choose a custom color">
+              <span aria-hidden="true">+</span>
+              <input
+                type="color"
+                value={color}
+                onChange={(event) => onColorChange(event.target.value)}
+                aria-label="Choose a custom pen color"
+              />
+            </label>
+          </div>
+        </section>
+      )}
     </>
   );
 }

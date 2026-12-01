@@ -7,7 +7,7 @@ export type Stroke = {
   points: Point[];
 };
 
-export type Tool = "select" | "draw" | "eraser";
+export type Tool = "select" | "pan" | "draw" | "eraser";
 
 export type Peer = {
   id: string;

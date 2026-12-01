@@ -290,7 +290,7 @@ export default function CanvasStage({
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
       activeRef.current = {
-        type: "erase",
+        type: "pan",
         pointerId: event.pointerId,
         start: { x: event.clientX, y: event.clientY },
         pan,
@@ -301,6 +301,15 @@ export default function CanvasStage({
     event.currentTarget.setPointerCapture(event.pointerId);
     const point = pointFromEvent(event);
 
+    if (tool === "pan") {
+      activeRef.current = {
+        type: "pan",
+        pointerId: event.pointerId,
+        start: { x: event.clientX, y: event.clientY },
+        pan,
+      };
+      return;
+    }
     if (tool === "draw") {
       const strokeId = crypto.randomUUID();
       activeRef.current = { type: "draw", pointerId: event.pointerId, strokeId };
@@ -315,7 +324,7 @@ export default function CanvasStage({
     if (tool === "eraser") {
       erasedIdsRef.current.clear();
       activeRef.current = {
-        type: "pan",
+        type: "erase",
         pointerId: event.pointerId,
         start: { x: event.clientX, y: event.clientY },
         pan,

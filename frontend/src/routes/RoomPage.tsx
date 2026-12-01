@@ -18,7 +18,7 @@ export default function RoomPage() {
   );
   const [passwordInput, setPasswordInput] = useState("");
   const [name, setName] = useState(navigationState?.name ?? "");
-  const [color, setColor] = useState("#20252b");
+  const [color, setColor] = useState("#34473d");
   const [width, setWidth] = useState(5);
   const [tool, setTool] = useState<Tool>("select");
   const [zoom, setZoom] = useState(1);
