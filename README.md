@@ -41,6 +41,11 @@ Open **[http://localhost:5173](http://localhost:5173/)**.
 - **Backend:** Python, FastAPI, and WebSockets
 - **Deployment:** Docker, Docker Compose and Nginx
 
+## Contributing
+
+See the [contribution guide](CONTRIBUTING.md) before opening an issue or pull
+request.
+
 ## License
 
 The project is being developed under [Apache-2.0](LICENSE).
