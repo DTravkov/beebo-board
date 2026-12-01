@@ -37,9 +37,9 @@ Open **[http://localhost:5173](http://localhost:5173/)**.
 
 ## Tech Stack
 
-- **Frontend:** React, TypeScript, Vite, and React Router
-- **Backend:** Python, FastAPI, and WebSockets
-- **Deployment:** Docker, Docker Compose and Nginx
+- **Frontend:** React, TypeScript, Vite, and React Router.
+- **Backend:** Python, FastAPI, and WebSockets.
+- **Deployment:** Docker, Docker Compose and Nginx.
 
 ## DPG Compliance
 
