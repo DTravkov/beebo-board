@@ -1,0 +1,16 @@
+node_modules/
+dist/
+dist-server/
+test-results/
+package-lock.json
+THIRD_PARTY_NOTICES.txt
+LICENSE
+.venv/
+.uv-cache/
+backend/requirements.txt
+
+**/node_modules/
+**/dist/
+**/test-results/
+**/.venv*/
+**/package-lock.json
