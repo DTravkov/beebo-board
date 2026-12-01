@@ -55,24 +55,21 @@ export default function Toolbar({
           <span className="brand-mark">b</span>
           <span>beebo.</span>
         </a>
-        <div className="board-heading">
-          <span className="workspace-switch">▦ &nbsp; My workspace</span>
-          <span className="heading-divider" />
-          <div className="board-heading-title">
-            <span className="board-title">Board 1</span>
-            <span className="board-meta">
-              <span className={`connection-dot${connected ? " online" : ""}`} />
-              {connected ? "Session only" : status === "error" ? "Connection issue" : "Reconnecting"}
-              <span className="meta-divider">·</span>
-              {peerCount} {peerCount === 1 ? "person" : "people"}
+        <div className="header-actions">
+          <div className="presence-summary">
+            <span
+              className={`connection-dot${connected ? " online" : ""}`}
+              aria-hidden="true"
+            />
+            <span className="presence-details">
+              <span className="presence-label">
+                {connected ? "Live" : status === "error" ? "Issue" : "Offline"}
+              </span>
+              <span className="presence-count">
+                {peerCount} {peerCount === 1 ? "person" : "people"}
+              </span>
             </span>
           </div>
-        </div>
-        <div className="header-actions">
-          <span className="presence-summary">
-            <span className={`connection-dot${connected ? " online" : ""}`} />
-            {connected ? "Live" : status === "error" ? "Issue" : "Offline"}
-          </span>
           <button className="share-button" onClick={onShare}>
             <span aria-hidden="true">↗</span> Share board
           </button>

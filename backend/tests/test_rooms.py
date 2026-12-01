@@ -119,6 +119,93 @@ def test_board_operations_broadcast_to_other_peers() -> None:
                 assert points["points"] == [{"x": 20.0, "y": 20.0}]
 
 
+def test_cursor_presence_is_relayed_but_not_saved_to_snapshot() -> None:
+    rooms._rooms.clear()
+    with TestClient(app) as client:
+        room_id = client.post(
+            "/api/rooms", json={"password": "team-secret"}
+        ).json()["room_id"]
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as first:
+            first.send_json(
+                {
+                    "type": "join",
+                    "password": "team-secret",
+                    "name": "Alex",
+                    "client_id": "client-a",
+                }
+            )
+            first.receive_json()
+            with client.websocket_connect(f"/ws/rooms/{room_id}") as second:
+                second.send_json(
+                    {
+                        "type": "join",
+                        "password": "team-secret",
+                        "name": "Sam",
+                        "client_id": "client-b",
+                    }
+                )
+                second.receive_json()
+                first.receive_json()
+
+                first.send_json(
+                    {"type": "presence:cursor", "x": 12.5, "y": 24}
+                )
+                cursor = second.receive_json()
+                assert cursor == {
+                    "type": "presence:cursor",
+                    "client_id": "client-a",
+                    "name": "Alex",
+                    "x": 12.5,
+                    "y": 24.0,
+                }
+
+                first.send_json({"type": "presence:cursor_leave"})
+                assert second.receive_json() == {
+                    "type": "presence:cursor_leave",
+                    "client_id": "client-a",
+                }
+
+                with client.websocket_connect(
+                    f"/ws/rooms/{room_id}"
+                ) as third:
+                    third.send_json(
+                        {
+                            "type": "join",
+                            "password": "team-secret",
+                            "name": "Taylor",
+                            "client_id": "client-c",
+                        }
+                    )
+                    snapshot = third.receive_json()
+                    assert snapshot["strokes"] == []
+
+
+def test_invalid_cursor_presence_is_rejected() -> None:
+    rooms._rooms.clear()
+    with TestClient(app) as client:
+        room_id = client.post(
+            "/api/rooms", json={"password": "team-secret"}
+        ).json()["room_id"]
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
+            socket.send_json(
+                {
+                    "type": "join",
+                    "password": "team-secret",
+                    "name": "Alex",
+                    "client_id": "client-a",
+                }
+            )
+            socket.receive_json()
+
+            socket.send_json(
+                {"type": "presence:cursor", "x": 100001, "y": 24}
+            )
+            assert socket.receive_json() == {
+                "type": "error",
+                "message": "Invalid room message",
+            }
+
+
 def test_stroke_updates_and_deletes_are_shared_and_saved() -> None:
     rooms._rooms.clear()
     with TestClient(app) as client:

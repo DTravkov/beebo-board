@@ -4,6 +4,7 @@ import type {
   ConnectionStatus,
   Peer,
   Point,
+  RemoteCursor,
   ServerEvent,
   Stroke,
 } from "../types/board";
@@ -22,9 +23,69 @@ export function useWhiteboardSocket({
   const socketRef = useRef<WebSocket | null>(null);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [peers, setPeers] = useState<Peer[]>([]);
+  const [remoteCursors, setRemoteCursors] = useState<RemoteCursor[]>([]);
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [error, setError] = useState<string | null>(null);
   const clientIdRef = useRef(crypto.randomUUID());
+  const lastCursorSentAtRef = useRef(0);
+  const pendingCursorRef = useRef<Point | null>(null);
+  const cursorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const send = useCallback((message: Record<string, unknown>) => {
+    const socket = socketRef.current;
+    if (socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify(message));
+    }
+  }, []);
+
+  const clearPendingCursor = useCallback(() => {
+    if (cursorTimerRef.current !== null) {
+      clearTimeout(cursorTimerRef.current);
+      cursorTimerRef.current = null;
+    }
+    pendingCursorRef.current = null;
+  }, []);
+
+  const sendCursorPosition = useCallback(
+    (point: Point) => {
+      const sendPosition = (position: Point) => {
+        lastCursorSentAtRef.current = Date.now();
+        send({ type: "presence:cursor", x: position.x, y: position.y });
+      };
+      const remaining = 50 - (Date.now() - lastCursorSentAtRef.current);
+      if (remaining <= 0) {
+        sendPosition(point);
+        return;
+      }
+
+      pendingCursorRef.current = point;
+      if (cursorTimerRef.current === null) {
+        cursorTimerRef.current = setTimeout(() => {
+          cursorTimerRef.current = null;
+          const pending = pendingCursorRef.current;
+          pendingCursorRef.current = null;
+          if (pending) sendPosition(pending);
+        }, remaining);
+      }
+    },
+    [send],
+  );
+
+  const leaveCursor = useCallback(() => {
+    clearPendingCursor();
+    send({ type: "presence:cursor_leave" });
+  }, [clearPendingCursor, send]);
+
+  useEffect(() => {
+    const expiryTimer = setInterval(() => {
+      const oldestSeen = Date.now() - 5000;
+      setRemoteCursors((current) => {
+        const active = current.filter((cursor) => cursor.lastSeen >= oldestSeen);
+        return active.length === current.length ? current : active;
+      });
+    }, 1000);
+    return () => clearInterval(expiryTimer);
+  }, []);
 
   useEffect(() => {
     if (!password) return;
@@ -112,6 +173,37 @@ export function useWhiteboardSocket({
               break;
             case "presence:sync":
               setPeers(event.peers);
+              {
+                const peerIds = new Set(event.peers.map((peer) => peer.id));
+                setRemoteCursors((current) =>
+                  current.filter(
+                    (cursor) =>
+                      cursor.id !== clientIdRef.current &&
+                      peerIds.has(cursor.id),
+                  ),
+                );
+              }
+              break;
+            case "presence:cursor":
+              if (event.client_id !== clientIdRef.current) {
+                setRemoteCursors((current) => [
+                  ...current.filter(
+                    (cursor) => cursor.id !== event.client_id,
+                  ),
+                  {
+                    id: event.client_id,
+                    name: event.name,
+                    x: event.x,
+                    y: event.y,
+                    lastSeen: Date.now(),
+                  },
+                ]);
+              }
+              break;
+            case "presence:cursor_leave":
+              setRemoteCursors((current) =>
+                current.filter((cursor) => cursor.id !== event.client_id),
+              );
               break;
             case "board:stroke_end":
               break;
@@ -127,6 +219,8 @@ export function useWhiteboardSocket({
 
       socket.onclose = (event) => {
         if (socketRef.current === socket) socketRef.current = null;
+        clearPendingCursor();
+        setRemoteCursors([]);
         if (!active) return;
 
         if ([4400, 4403, 4404].includes(event.code)) {
@@ -151,17 +245,11 @@ export function useWhiteboardSocket({
       active = false;
       clearTimeout(initialTimer);
       if (retryTimer) clearTimeout(retryTimer);
+      clearPendingCursor();
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [name, password, roomId]);
-
-  const send = useCallback((message: Record<string, unknown>) => {
-    const socket = socketRef.current;
-    if (socket?.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify(message));
-    }
-  }, []);
+  }, [clearPendingCursor, name, password, roomId]);
 
   const startStroke = useCallback(
     (stroke: Stroke) => {
@@ -229,6 +317,7 @@ export function useWhiteboardSocket({
   return {
     strokes,
     peers,
+    remoteCursors,
     status,
     error,
     clientId: clientIdRef.current,
@@ -238,5 +327,7 @@ export function useWhiteboardSocket({
     updateStroke,
     deleteStrokes,
     clearBoard,
+    sendCursorPosition,
+    leaveCursor,
   };
 }

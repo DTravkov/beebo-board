@@ -33,16 +33,20 @@ type UseCanvasInteractionsOptions = {
   onStrokeUpdate: (stroke: Stroke) => void;
   onStrokesDelete: (strokeIds: string[]) => void;
   onZoomChange: (zoom: number) => void;
+  onCursorMove: (point: Point) => void;
+  onCursorLeave: () => void;
   requestRender: () => void;
 };
 
 export type CanvasInteractions = {
+  zoomRef: MutableRefObject<number>;
   panRef: MutableRefObject<Point>;
   selectedIdRef: MutableRefObject<string | null>;
   previewStrokeRef: MutableRefObject<Stroke | null>;
   handlePointerDown: (event: PointerEvent<HTMLCanvasElement>) => void;
   handlePointerMove: (event: PointerEvent<HTMLCanvasElement>) => void;
   handlePointerUp: (event: PointerEvent<HTMLCanvasElement>) => void;
+  handlePointerLeave: () => void;
 };
 
 const MIN_ZOOM = 0.2;
@@ -62,6 +66,8 @@ export function useCanvasInteractions({
   onStrokeUpdate,
   onStrokesDelete,
   onZoomChange,
+  onCursorMove,
+  onCursorLeave,
   requestRender,
 }: UseCanvasInteractionsOptions): CanvasInteractions {
   const activeRef = useRef<ActiveAction | null>(null);
@@ -98,6 +104,7 @@ export function useCanvasInteractions({
         x: cursor.x - worldPoint.x * nextZoom,
         y: cursor.y - worldPoint.y * nextZoom,
       };
+      zoomRef.current = nextZoom;
       requestRender();
       onZoomChange(nextZoom);
     };
@@ -244,13 +251,17 @@ export function useCanvasInteractions({
 
   const handlePointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
     const action = activeRef.current;
-    if (!action || action.pointerId !== event.pointerId) return;
-    if (action.type === "pan") {
+    if (action && action.pointerId !== event.pointerId) return;
+    if (action?.type === "pan") {
       panRef.current = {
         x: action.pan.x + event.clientX - action.start.x,
         y: action.pan.y + event.clientY - action.start.y,
       };
       requestRender();
+    }
+    onCursorMove(pointFromEvent(event));
+    if (!action) return;
+    if (action.type === "pan") {
       return;
     }
     if (action.type === "erase") {
@@ -326,12 +337,16 @@ export function useCanvasInteractions({
     }
   };
 
+  const handlePointerLeave = () => onCursorLeave();
+
   return {
+    zoomRef,
     panRef,
     selectedIdRef,
     previewStrokeRef,
     handlePointerDown,
     handlePointerMove,
     handlePointerUp,
+    handlePointerLeave,
   };
 }

@@ -14,6 +14,14 @@ export type Peer = {
   name: string;
 };
 
+export type RemoteCursor = {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  lastSeen: number;
+};
+
 export type ServerEvent =
   | { type: "room:snapshot"; strokes: Stroke[]; peers: Peer[] }
   | { type: "board:stroke_start"; stroke: Stroke; client_id: string }
@@ -34,6 +42,14 @@ export type ServerEvent =
   | { type: "board:stroke_end"; stroke_id: string; client_id: string }
   | { type: "board:clear"; client_id: string }
   | { type: "presence:sync"; peers: Peer[] }
+  | {
+      type: "presence:cursor";
+      client_id: string;
+      name: string;
+      x: number;
+      y: number;
+    }
+  | { type: "presence:cursor_leave"; client_id: string }
   | { type: "error"; message: string };
 
 export type ConnectionStatus =

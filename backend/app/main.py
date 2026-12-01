@@ -95,6 +95,23 @@ class BoardClear(BaseModel):
     type: str = Field(pattern="^board:clear$")
 
 
+class CursorMove(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern="^presence:cursor$")
+    x: float = Field(ge=-100000, le=100000)
+    y: float = Field(ge=-100000, le=100000)
+
+
+class CursorLeave(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern="^presence:cursor_leave$")
+
+
+PresenceMessage = CursorMove | CursorLeave
+
+
 RoomOperation = (
     StrokeStart
     | StrokePoint
@@ -165,10 +182,24 @@ async def room_socket(websocket: WebSocket, room_id: str) -> None:
 
         while True:
             try:
-                operation = parse_operation(await websocket.receive_json())
+                message = await websocket.receive_json()
+                if (
+                    isinstance(message, dict)
+                    and message.get("type")
+                    in {"presence:cursor", "presence:cursor_leave"}
+                ):
+                    presence = parse_presence_message(message)
+                    if isinstance(presence, CursorMove):
+                        await rooms.publish_cursor(
+                            room_id, client_id, presence.x, presence.y
+                        )
+                    else:
+                        await rooms.clear_cursor(room_id, client_id)
+                    continue
+                operation = parse_operation(message)
             except (ValidationError, ValueError):
                 await websocket.send_json(
-                    {"type": "error", "message": "Invalid board operation"}
+                    {"type": "error", "message": "Invalid room message"}
                 )
                 continue
             await rooms.apply(room_id, client_id, operation)
@@ -195,4 +226,17 @@ def parse_operation(data: object) -> RoomOperation:
     model = models.get(message_type)
     if model is None:
         raise ValueError("Unknown operation")
+    return model.model_validate(data)
+
+
+def parse_presence_message(data: object) -> PresenceMessage:
+    if not isinstance(data, dict):
+        raise ValueError("Expected an object")
+    models = {
+        "presence:cursor": CursorMove,
+        "presence:cursor_leave": CursorLeave,
+    }
+    model = models.get(data.get("type"))
+    if model is None:
+        raise ValueError("Unknown presence message")
     return model.model_validate(data)

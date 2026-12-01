@@ -79,6 +79,37 @@ class RoomManager:
                 {"type": "presence:sync", "peers": self._peers(room)},
             )
 
+    async def publish_cursor(
+        self, room_id: str, client_id: str, x: float, y: float
+    ) -> None:
+        async with self._lock:
+            room = self._rooms.get(room_id)
+            if room is None or client_id not in room["clients"]:
+                return
+            client = room["clients"][client_id]
+            await self._broadcast(
+                room,
+                {
+                    "type": "presence:cursor",
+                    "client_id": client_id,
+                    "name": client["name"],
+                    "x": x,
+                    "y": y,
+                },
+                exclude=client_id,
+            )
+
+    async def clear_cursor(self, room_id: str, client_id: str) -> None:
+        async with self._lock:
+            room = self._rooms.get(room_id)
+            if room is None or client_id not in room["clients"]:
+                return
+            await self._broadcast(
+                room,
+                {"type": "presence:cursor_leave", "client_id": client_id},
+                exclude=client_id,
+            )
+
     async def apply(self, room_id: str, client_id: str, operation: Any) -> None:
         async with self._lock:
             room = self._rooms.get(room_id)

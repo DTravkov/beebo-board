@@ -93,6 +93,7 @@ export default function RoomPage() {
       <div className="board-frame">
         <CanvasStage
           strokes={board.strokes}
+          remoteCursors={board.remoteCursors}
           disabled={board.status !== "connected"}
           color={color}
           width={width}
@@ -104,6 +105,8 @@ export default function RoomPage() {
           onStrokeUpdate={board.updateStroke}
           onStrokesDelete={board.deleteStrokes}
           onZoomChange={setZoom}
+          onCursorMove={board.sendCursorPosition}
+          onCursorLeave={board.leaveCursor}
         />
         <div className="zoom-controls" aria-label="Canvas zoom controls">
           <button
