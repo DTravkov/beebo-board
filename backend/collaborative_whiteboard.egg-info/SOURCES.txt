@@ -1,0 +1,10 @@
+pyproject.toml
+app/__init__.py
+app/main.py
+app/room_manager.py
+collaborative_whiteboard.egg-info/PKG-INFO
+collaborative_whiteboard.egg-info/SOURCES.txt
+collaborative_whiteboard.egg-info/dependency_links.txt
+collaborative_whiteboard.egg-info/requires.txt
+collaborative_whiteboard.egg-info/top_level.txt
+tests/test_rooms.py
