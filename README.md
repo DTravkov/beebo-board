@@ -1,41 +1,21 @@
 # Beebo Board
 
-A password-protected, open-source, collaborative whiteboard.
+An open-source, collaborative whiteboard.
 Create a room, share its link and password, and learn together in real time.
 
 ## Quickstart
 
 ### Docker Compose
 
-From the project root, create the ignored local environment file from the
-template, then start the services:
-
+1) Copy .env.example, rename it to .env, fill the missing values.
+2) Start the services:
 ```powershell
-Copy-Item .env.example .env
 docker compose up --build
 ```
 
 Open **[http://localhost:5173](http://localhost:5173/)**. Stop with `Ctrl+C`
 or run `docker compose down`.
 
-### npm
-
-Requires Node.js 22.12+. Start the frontend:
-
-```powershell
-npm --prefix frontend ci
-npm --prefix frontend run dev
-```
-
-In another terminal, start the backend:
-
-```powershell
-cd backend
-python -m pip install -e .
-python -m uvicorn app.main:app --reload
-```
-
-Open **[http://localhost:5173](http://localhost:5173/)**.
 
 ## Tech Stack
 
@@ -43,13 +23,6 @@ Open **[http://localhost:5173](http://localhost:5173/)**.
 - **Backend:** Python, FastAPI, WebSockets, SQLAlchemy, and PostgreSQL
 - **Deployment:** Docker, Docker Compose and Nginx
 
-Docker Compose reads PostgreSQL credentials and the backend connection URL from
-the root `.env` file. Keep `.env` local and update `.env.example` when adding
-environment variables. User registration is available at `/auth/register`; login is
-available at `/auth/jwt/login`. Set a stable, randomly generated `AUTH_SECRET`
-for deployments so JWTs remain valid across restarts. Room and board state is
-still held in backend memory; it is not persisted to the database yet, and
-board routes are not yet restricted to authenticated users.
 
 ## DPG Compliance
 
