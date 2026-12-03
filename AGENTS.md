@@ -74,7 +74,7 @@ approval.
 
 1. **API/transport layer (`app/api/`, `app/schemas.py`)** handles HTTP and WebSocket requests, authentication, validation, response codes, and orchestration. Keep protocol-specific handling in the relevant router.
 2. **Service/domain layer (`app/services/`)** owns room behavior: membership, board operations, transient presence, and broadcasts. It should not depend on FastAPI or SQLAlchemy sessions.
-3. **Repository/data-access layer (`app/repositories/`)** encapsulates storage. `RoomRepository` abstracts active in-memory room state; `RoomMetadataRepository` uses an `AsyncSession` for room metadata and banned-user queries. Use repositories instead of accessing these models through a session in API or WebSocket handlers.
+3. **Repository/data-access layer (`app/repositories/`)** encapsulates storage.
 
 SQLAlchemy models live in `app/models.py`; engine and session setup live in `app/core/database.py`.
 
