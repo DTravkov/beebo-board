@@ -3,6 +3,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
+from app.api.auth import get_user_from_access_token
+from app.core.database import session_factory
+from app.repositories.room_metadata_repository import RoomMetadataRepository
 from app.schemas import (
     BoardReplace,
     CursorLeave,
@@ -72,10 +75,6 @@ async def room_socket(
     room_id: Annotated[str, Path(min_length=32, max_length=32)],
     rooms: Annotated[RoomService, Depends(get_room_service)],
 ) -> None:
-    if not rooms.has_room(room_id):
-        await websocket.close(code=4404, reason="Room not found")
-        return
-
     await websocket.accept()
     client_id: str | None = None
     try:
@@ -85,12 +84,41 @@ async def room_socket(
             await websocket.close(code=4400, reason="Invalid join message")
             return
 
+        async with session_factory() as session:
+            metadata_repository = RoomMetadataRepository(session)
+            user = await get_user_from_access_token(join.access_token, session)
+            if user is None:
+                await websocket.close(code=4401, reason="Authentication required")
+                return
+
+            if (
+                not rooms.has_room(room_id)
+                or await metadata_repository.get(room_id) is None
+            ):
+                await websocket.close(code=4404, reason="Room not found")
+                return
+
+            if await metadata_repository.is_user_banned(room_id, user.id):
+                await websocket.close(code=4405, reason="Banned from room")
+                return
+            user_id = str(user.id)
+            username = user.username
+
         if not await rooms.authenticate(room_id, join.password):
             await websocket.close(code=4403, reason="Incorrect room password")
             return
 
+        joined = await rooms.join(
+            room_id,
+            websocket,
+            join.client_id,
+            user_id,
+            username,
+        )
+        if not joined:
+            await websocket.close(code=4409, reason="Client is already connected")
+            return
         client_id = join.client_id
-        await rooms.join(room_id, websocket, client_id, join.name)
 
         while True:
             try:

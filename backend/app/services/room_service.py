@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -17,15 +18,21 @@ from app.schemas import (
     StrokeStart,
     StrokeUpdate,
 )
+from app.repositories.room_repository import InMemoryRoomRepository, RoomRepository
+
+logger = logging.getLogger(__name__)
 
 
 class SocketProtocol(Protocol):
     async def send_json(self, data: Any) -> None: ...
 
+    async def close(self, code: int = 1000, reason: str | None = None) -> None: ...
+
 
 @dataclass
 class RoomClient:
     socket: SocketProtocol
+    user_id: str
     name: str
 
 
@@ -80,32 +87,49 @@ class RoomNote:
 @dataclass
 class Room:
     password_hash: str
+    admin_user_id: str
     strokes: list[Stroke] = field(default_factory=list)
     notes: list[RoomNote] = field(default_factory=list)
     clients: dict[str, RoomClient] = field(default_factory=dict)
 
 
 class RoomService:
-    def __init__(self) -> None:
-        self._rooms: dict[str, Room] = {}
+    def __init__(self, repository: RoomRepository[Room]) -> None:
+        self._repository = repository
         self._lock = asyncio.Lock()
 
-    def create_room(self, room_id: str, password_hash: str) -> None:
-        self._rooms[room_id] = Room(password_hash=password_hash)
+    def create_room(
+        self, room_id: str, password_hash: str, admin_user_id: str
+    ) -> None:
+        self._repository.add_room(
+            room_id,
+            Room(password_hash=password_hash, admin_user_id=admin_user_id),
+        )
 
     def has_room(self, room_id: str) -> bool:
-        return room_id in self._rooms
+        return self._repository.get_room(room_id) is not None
 
     async def authenticate(self, room_id: str, password: str) -> bool:
-        room = self._rooms.get(room_id)
+        room = self._repository.get_room(room_id)
         return room is not None and await verify_password(password, room.password_hash)
 
     async def join(
-        self, room_id: str, socket: SocketProtocol, client_id: str, name: str
-    ) -> None:
+        self,
+        room_id: str,
+        socket: SocketProtocol,
+        client_id: str,
+        user_id: str,
+        name: str,
+    ) -> bool:
         async with self._lock:
-            room = self._rooms[room_id]
-            room.clients[client_id] = RoomClient(socket=socket, name=name)
+            room = self._get_room(room_id)
+            if client_id in room.clients:
+                return False
+            room.clients[client_id] = RoomClient(
+                socket=socket,
+                user_id=user_id,
+                name=name,
+            )
             snapshot = {
                 "type": "room:snapshot",
                 "strokes": [stroke.model_dump() for stroke in room.strokes],
@@ -117,12 +141,13 @@ class RoomService:
 
         await self._send(socket, snapshot)
         await self._broadcast(recipients, peers_event, exclude=client_id)
+        return True
 
     async def leave(
         self, room_id: str, client_id: str, socket: SocketProtocol
     ) -> None:
         async with self._lock:
-            room = self._rooms.get(room_id)
+            room = self._repository.get_room(room_id)
             client = room.clients.get(client_id) if room is not None else None
             if client is None or client.socket is not socket:
                 recipients = None
@@ -135,11 +160,57 @@ class RoomService:
         if recipients is not None and event is not None:
             await self._broadcast(recipients, event)
 
+    async def change_password(self, room_id: str, password_hash: str) -> None:
+        async with self._lock:
+            self._get_room(room_id).password_hash = password_hash
+
+    async def is_user_connected(self, room_id: str, user_id: str) -> bool:
+        async with self._lock:
+            room = self._repository.get_room(room_id)
+            return room is not None and any(
+                client.user_id == user_id for client in room.clients.values()
+            )
+
+    async def transfer_admin(self, room_id: str, user_id: str) -> None:
+        async with self._lock:
+            room = self._get_room(room_id)
+            room.admin_user_id = user_id
+            recipients = list(room.clients.items())
+            event = {"type": "presence:sync", "peers": self._peers(room)}
+
+        await self._broadcast(recipients, event)
+
+    async def ban_user(self, room_id: str, user_id: str) -> None:
+        async with self._lock:
+            room = self._repository.get_room(room_id)
+            if room is None:
+                return
+            clients = [
+                (client_id, client)
+                for client_id, client in room.clients.items()
+                if client.user_id == user_id
+            ]
+            for client_id, _ in clients:
+                del room.clients[client_id]
+            recipients = list(room.clients.items())
+            event = {"type": "presence:sync", "peers": self._peers(room)}
+
+        for client_id, client in clients:
+            try:
+                await client.socket.close(code=4405, reason="Banned from room")
+            except (RuntimeError, ConnectionError) as error:
+                logger.warning(
+                    "Could not close banned room connection %s: %s",
+                    client_id,
+                    error,
+                )
+        await self._broadcast(recipients, event)
+
     async def publish_cursor(
         self, room_id: str, client_id: str, x: float, y: float
     ) -> None:
         async with self._lock:
-            room = self._rooms.get(room_id)
+            room = self._repository.get_room(room_id)
             client = room.clients.get(client_id) if room is not None else None
             if client is None:
                 return
@@ -156,7 +227,7 @@ class RoomService:
 
     async def clear_cursor(self, room_id: str, client_id: str) -> None:
         async with self._lock:
-            room = self._rooms.get(room_id)
+            room = self._repository.get_room(room_id)
             if room is None or client_id not in room.clients:
                 return
             event = {"type": "presence:cursor_leave", "client_id": client_id}
@@ -168,7 +239,7 @@ class RoomService:
         self, room_id: str, client_id: str, operation: RoomOperation
     ) -> None:
         async with self._lock:
-            room = self._rooms.get(room_id)
+            room = self._repository.get_room(room_id)
             if room is None or client_id not in room.clients:
                 return
             event = self._apply_operation(room, client_id, operation)
@@ -305,6 +376,12 @@ class RoomService:
             }
         return None
 
+    def _get_room(self, room_id: str) -> Room:
+        room = self._repository.get_room(room_id)
+        if room is None:
+            raise KeyError(room_id)
+        return room
+
     @staticmethod
     def _find_stroke(strokes: list[Stroke], stroke_id: str) -> Stroke | None:
         return next(
@@ -317,9 +394,14 @@ class RoomService:
         return next((note for note in reversed(notes) if note.id == note_id), None)
 
     @staticmethod
-    def _peers(room: Room) -> list[dict[str, str]]:
+    def _peers(room: Room) -> list[dict[str, Any]]:
         return [
-            {"id": client_id, "name": client.name}
+            {
+                "id": client_id,
+                "user_id": client.user_id,
+                "name": client.name,
+                "is_admin": client.user_id == room.admin_user_id,
+            }
             for client_id, client in room.clients.items()
         ]
 

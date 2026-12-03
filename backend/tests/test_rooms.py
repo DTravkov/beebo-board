@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -5,17 +7,48 @@ from app.main import app
 import pytest
 
 
+def create_authenticated_user(
+    client: TestClient,
+    username: str = "Alex",
+) -> tuple[str, str]:
+    email = f"{uuid4().hex}@example.com"
+    registered = client.post(
+        "/auth/register",
+        json={"username": username, "email": email, "password": "test-password"},
+    )
+    assert registered.status_code == 201
+    login = client.post(
+        "/auth/jwt/login",
+        data={"username": email, "password": "test-password"},
+    )
+    assert login.status_code == 200
+    return registered.json()["id"], login.json()["access_token"]
+
+
+def create_authenticated_room(
+    client: TestClient,
+    password: str = "team-secret",
+) -> tuple[str, str]:
+    _, access_token = create_authenticated_user(client)
+    created = client.post(
+        "/api/rooms",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"password": password},
+    )
+    assert created.status_code == 201
+    return created.json()["room_id"], access_token
+
+
 def test_room_password_and_board_snapshot() -> None:
     with TestClient(app) as client:
-        created = client.post("/api/rooms", json={"password": "team-secret"})
-        assert created.status_code == 201
-        room_id = created.json()["room_id"]
+        room_id, access_token = create_authenticated_room(client)
 
         with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
             socket.send_json(
                 {
                     "type": "join",
                     "password": "team-secret",
+                    "access_token": access_token,
                     "name": "Alex",
                     "client_id": "client-a",
                 }
@@ -23,7 +56,10 @@ def test_room_password_and_board_snapshot() -> None:
             snapshot = socket.receive_json()
             assert snapshot["type"] == "room:snapshot"
             assert snapshot["strokes"] == []
-            assert snapshot["peers"] == [{"id": "client-a", "name": "Alex"}]
+            assert len(snapshot["peers"]) == 1
+            assert snapshot["peers"][0]["id"] == "client-a"
+            assert snapshot["peers"][0]["name"] == "Alex"
+            assert snapshot["peers"][0]["is_admin"] is True
 
             socket.send_json(
                 {
@@ -48,6 +84,7 @@ def test_room_password_and_board_snapshot() -> None:
                 {
                     "type": "join",
                     "password": "team-secret",
+                    "access_token": access_token,
                     "name": "Sam",
                     "client_id": "client-b",
                 }
@@ -69,14 +106,13 @@ def test_room_password_and_board_snapshot() -> None:
 
 def test_board_operations_broadcast_to_other_peers() -> None:
     with TestClient(app) as client:
-        room_id = client.post(
-            "/api/rooms", json={"password": "team-secret"}
-        ).json()["room_id"]
+        room_id, access_token = create_authenticated_room(client)
         with client.websocket_connect(f"/ws/rooms/{room_id}") as first:
             first.send_json(
                 {
                     "type": "join",
                     "password": "team-secret",
+                    "access_token": access_token,
                     "name": "Alex",
                     "client_id": "client-a",
                 }
@@ -87,6 +123,7 @@ def test_board_operations_broadcast_to_other_peers() -> None:
                     {
                         "type": "join",
                         "password": "team-secret",
+                        "access_token": access_token,
                         "name": "Sam",
                         "client_id": "client-b",
                     }
@@ -119,14 +156,13 @@ def test_board_operations_broadcast_to_other_peers() -> None:
 
 def test_cursor_presence_is_relayed_but_not_saved_to_snapshot() -> None:
     with TestClient(app) as client:
-        room_id = client.post(
-            "/api/rooms", json={"password": "team-secret"}
-        ).json()["room_id"]
+        room_id, access_token = create_authenticated_room(client)
         with client.websocket_connect(f"/ws/rooms/{room_id}") as first:
             first.send_json(
                 {
                     "type": "join",
                     "password": "team-secret",
+                    "access_token": access_token,
                     "name": "Alex",
                     "client_id": "client-a",
                 }
@@ -137,6 +173,7 @@ def test_cursor_presence_is_relayed_but_not_saved_to_snapshot() -> None:
                     {
                         "type": "join",
                         "password": "team-secret",
+                        "access_token": access_token,
                         "name": "Sam",
                         "client_id": "client-b",
                     }
@@ -169,6 +206,7 @@ def test_cursor_presence_is_relayed_but_not_saved_to_snapshot() -> None:
                         {
                             "type": "join",
                             "password": "team-secret",
+                            "access_token": access_token,
                             "name": "Taylor",
                             "client_id": "client-c",
                         }
@@ -179,14 +217,13 @@ def test_cursor_presence_is_relayed_but_not_saved_to_snapshot() -> None:
 
 def test_invalid_cursor_presence_is_rejected() -> None:
     with TestClient(app) as client:
-        room_id = client.post(
-            "/api/rooms", json={"password": "team-secret"}
-        ).json()["room_id"]
+        room_id, access_token = create_authenticated_room(client)
         with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
             socket.send_json(
                 {
                     "type": "join",
                     "password": "team-secret",
+                    "access_token": access_token,
                     "name": "Alex",
                     "client_id": "client-a",
                 }
@@ -204,14 +241,13 @@ def test_invalid_cursor_presence_is_rejected() -> None:
 
 def test_stroke_updates_and_deletes_are_shared_and_saved() -> None:
     with TestClient(app) as client:
-        room_id = client.post(
-            "/api/rooms", json={"password": "team-secret"}
-        ).json()["room_id"]
+        room_id, access_token = create_authenticated_room(client)
         with client.websocket_connect(f"/ws/rooms/{room_id}") as first:
             first.send_json(
                 {
                     "type": "join",
                     "password": "team-secret",
+                    "access_token": access_token,
                     "name": "Alex",
                     "client_id": "client-a",
                 }
@@ -222,6 +258,7 @@ def test_stroke_updates_and_deletes_are_shared_and_saved() -> None:
                     {
                         "type": "join",
                         "password": "team-secret",
+                        "access_token": access_token,
                         "name": "Sam",
                         "client_id": "client-b",
                     }
@@ -270,6 +307,7 @@ def test_stroke_updates_and_deletes_are_shared_and_saved() -> None:
                 {
                     "type": "join",
                     "password": "team-secret",
+                    "access_token": access_token,
                     "name": "Taylor",
                     "client_id": "client-c",
                 }
@@ -296,14 +334,13 @@ def test_board_replace_broadcast_and_snapshot() -> None:
         }
     ]
     with TestClient(app) as client:
-        room_id = client.post(
-            "/api/rooms", json={"password": "team-secret"}
-        ).json()["room_id"]
+        room_id, access_token = create_authenticated_room(client)
         with client.websocket_connect(f"/ws/rooms/{room_id}") as first:
             first.send_json(
                 {
                     "type": "join",
                     "password": "team-secret",
+                    "access_token": access_token,
                     "name": "Alex",
                     "client_id": "client-a",
                 }
@@ -314,6 +351,7 @@ def test_board_replace_broadcast_and_snapshot() -> None:
                     {
                         "type": "join",
                         "password": "team-secret",
+                        "access_token": access_token,
                         "name": "Sam",
                         "client_id": "client-b",
                     }
@@ -347,6 +385,7 @@ def test_board_replace_broadcast_and_snapshot() -> None:
                 {
                     "type": "join",
                     "password": "team-secret",
+                    "access_token": access_token,
                     "name": "Taylor",
                     "client_id": "client-c",
                 }
@@ -367,14 +406,13 @@ def test_notes_are_synced_and_saved() -> None:
         "color": "#fff3b0",
     }
     with TestClient(app) as client:
-        room_id = client.post(
-            "/api/rooms", json={"password": "team-secret"}
-        ).json()["room_id"]
+        room_id, access_token = create_authenticated_room(client)
         with client.websocket_connect(f"/ws/rooms/{room_id}") as first:
             first.send_json(
                 {
                     "type": "join",
                     "password": "team-secret",
+                    "access_token": access_token,
                     "name": "Alex",
                     "client_id": "client-a",
                 }
@@ -385,6 +423,7 @@ def test_notes_are_synced_and_saved() -> None:
                     {
                         "type": "join",
                         "password": "team-secret",
+                        "access_token": access_token,
                         "name": "Sam",
                         "client_id": "client-b",
                     }
@@ -415,6 +454,7 @@ def test_notes_are_synced_and_saved() -> None:
                 {
                     "type": "join",
                     "password": "team-secret",
+                    "access_token": access_token,
                     "name": "Taylor",
                     "client_id": "client-c",
                 }
@@ -438,14 +478,13 @@ def test_board_replace_rejects_duplicate_stroke_ids() -> None:
         },
     ]
     with TestClient(app) as client:
-        room_id = client.post(
-            "/api/rooms", json={"password": "team-secret"}
-        ).json()["room_id"]
+        room_id, access_token = create_authenticated_room(client)
         with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
             socket.send_json(
                 {
                     "type": "join",
                     "password": "team-secret",
+                    "access_token": access_token,
                     "name": "Alex",
                     "client_id": "client-a",
                 }
@@ -481,17 +520,199 @@ def test_board_replace_rejects_duplicate_stroke_ids() -> None:
 
 def test_room_rejects_wrong_password() -> None:
     with TestClient(app) as client:
-        room_id = client.post(
-            "/api/rooms", json={"password": "correct-password"}
-        ).json()["room_id"]
+        room_id, access_token = create_authenticated_room(
+            client,
+            password="correct-password",
+        )
         with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
             socket.send_json(
                 {
                     "type": "join",
                     "password": "incorrect",
+                    "access_token": access_token,
                     "name": "Guest",
                     "client_id": "client-a",
                 }
             )
             with pytest.raises(WebSocketDisconnect):
                 socket.receive_json()
+
+
+def test_room_management_enforces_admin_and_persists_updates() -> None:
+    with TestClient(app) as client:
+        assert (
+            client.post("/api/rooms", json={"password": "team-secret"}).status_code
+            == 401
+        )
+        admin_id, admin_token = create_authenticated_user(client, "Admin")
+        guest_id, guest_token = create_authenticated_user(client, "Guest")
+        created = client.post(
+            "/api/rooms",
+            headers={"Authorization": f"Bearer {admin_token}"},
+            json={"password": "team-secret"},
+        )
+        assert created.status_code == 201
+        room_id = created.json()["room_id"]
+        admin_headers = {"Authorization": f"Bearer {admin_token}"}
+        guest_headers = {"Authorization": f"Bearer {guest_token}"}
+
+        assert client.get(f"/api/rooms/{room_id}/banned", headers=guest_headers).status_code == 403
+        assert client.get(f"/api/rooms/{room_id}/banned", headers=admin_headers).json() == []
+
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as admin_socket:
+            admin_socket.send_json(
+                {
+                    "type": "join",
+                    "password": "team-secret",
+                    "access_token": admin_token,
+                    "client_id": "admin-client",
+                }
+            )
+            admin_socket.receive_json()
+
+            with client.websocket_connect(f"/ws/rooms/{room_id}") as guest_socket:
+                guest_socket.send_json(
+                    {
+                        "type": "join",
+                        "password": "team-secret",
+                        "access_token": guest_token,
+                        "client_id": "guest-client",
+                    }
+                )
+                guest_socket.receive_json()
+                admin_socket.receive_json()
+
+                banned = client.post(
+                    f"/api/rooms/{room_id}/banned",
+                    headers=admin_headers,
+                    json={"user_id": guest_id},
+                )
+                assert banned.status_code == 204
+                with pytest.raises(WebSocketDisconnect):
+                    guest_socket.receive_json()
+                assert admin_socket.receive_json()["type"] == "presence:sync"
+
+            banned_users = client.get(
+                f"/api/rooms/{room_id}/banned",
+                headers=admin_headers,
+            )
+            assert banned_users.json() == [
+                {"user_id": guest_id, "username": "Guest"}
+            ]
+
+            with client.websocket_connect(f"/ws/rooms/{room_id}") as blocked_socket:
+                blocked_socket.send_json(
+                    {
+                        "type": "join",
+                        "password": "team-secret",
+                        "access_token": guest_token,
+                        "client_id": "blocked-client",
+                    }
+                )
+                with pytest.raises(WebSocketDisconnect):
+                    blocked_socket.receive_json()
+
+            unbanned = client.delete(
+                f"/api/rooms/{room_id}/banned/{guest_id}",
+                headers=admin_headers,
+            )
+            assert unbanned.status_code == 204
+
+            with client.websocket_connect(f"/ws/rooms/{room_id}") as guest_socket:
+                guest_socket.send_json(
+                    {
+                        "type": "join",
+                        "password": "team-secret",
+                        "access_token": guest_token,
+                        "client_id": "guest-client",
+                    }
+                )
+                guest_socket.receive_json()
+                admin_socket.receive_json()
+
+                transferred = client.put(
+                    f"/api/rooms/{room_id}/admin",
+                    headers=admin_headers,
+                    json={"user_id": guest_id},
+                )
+                assert transferred.status_code == 204
+                admin_peers = admin_socket.receive_json()["peers"]
+                guest_peers = guest_socket.receive_json()["peers"]
+                assert next(peer for peer in admin_peers if peer["user_id"] == admin_id)["is_admin"] is False
+                assert next(peer for peer in guest_peers if peer["user_id"] == guest_id)["is_admin"] is True
+
+                forbidden = client.post(
+                    f"/api/rooms/{room_id}/banned",
+                    headers=admin_headers,
+                    json={"user_id": guest_id},
+                )
+                assert forbidden.status_code == 403
+
+                changed = client.put(
+                    f"/api/rooms/{room_id}/password",
+                    headers=guest_headers,
+                    json={"password": "new-secret"},
+                )
+                assert changed.status_code == 204
+
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
+            socket.send_json(
+                {
+                    "type": "join",
+                    "password": "new-secret",
+                    "access_token": admin_token,
+                    "client_id": "new-password-client",
+                }
+            )
+            assert socket.receive_json()["type"] == "room:snapshot"
+
+
+def test_websocket_client_id_cannot_replace_another_user() -> None:
+    with TestClient(app) as client:
+        admin_id, admin_token = create_authenticated_user(client, "Admin")
+        guest_id, guest_token = create_authenticated_user(client, "Guest")
+        observer_id, observer_token = create_authenticated_user(client, "Observer")
+        created = client.post(
+            "/api/rooms",
+            headers={"Authorization": f"Bearer {admin_token}"},
+            json={"password": "team-secret"},
+        )
+        room_id = created.json()["room_id"]
+
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as admin_socket:
+            admin_socket.send_json(
+                {
+                    "type": "join",
+                    "password": "team-secret",
+                    "access_token": admin_token,
+                    "client_id": "shared-client-id",
+                }
+            )
+            admin_socket.receive_json()
+
+            with client.websocket_connect(f"/ws/rooms/{room_id}") as guest_socket:
+                guest_socket.send_json(
+                    {
+                        "type": "join",
+                        "password": "team-secret",
+                        "access_token": guest_token,
+                        "client_id": "shared-client-id",
+                    }
+                )
+                with pytest.raises(WebSocketDisconnect) as disconnected:
+                    guest_socket.receive_json()
+                assert disconnected.value.code == 4409
+
+            with client.websocket_connect(f"/ws/rooms/{room_id}") as observer_socket:
+                observer_socket.send_json(
+                    {
+                        "type": "join",
+                        "password": "team-secret",
+                        "access_token": observer_token,
+                        "client_id": "observer-client",
+                    }
+                )
+                peers = observer_socket.receive_json()["peers"]
+                assert len(peers) == 2
+                assert {peer["user_id"] for peer in peers} == {admin_id, observer_id}
+                assert all(peer["user_id"] != guest_id for peer in peers)

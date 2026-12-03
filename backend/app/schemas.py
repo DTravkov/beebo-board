@@ -1,4 +1,26 @@
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+import uuid
+
+from fastapi_users import schemas as fastapi_users_schemas
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
+
+
+class UserCreate(fastapi_users_schemas.CreateUpdateDictModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=1, max_length=64)
+    email: EmailStr
+    password: str
+
+
+class UserRead(fastapi_users_schemas.BaseUser[uuid.UUID]):
+    username: str
 
 
 class RoomCreate(BaseModel):
@@ -7,6 +29,23 @@ class RoomCreate(BaseModel):
 
 class RoomRead(BaseModel):
     room_id: str
+
+
+class RoomPasswordUpdate(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
+class BanUserRequest(BaseModel):
+    user_id: uuid.UUID
+
+
+class TransferRoomAdminRequest(BaseModel):
+    user_id: uuid.UUID
+
+
+class BannedUserRead(BaseModel):
+    user_id: uuid.UUID
+    username: str
 
 
 class CanvasPoint(BaseModel):
@@ -40,6 +79,7 @@ class JoinMessage(BaseModel):
 
     type: str = Field(pattern=r"^join$")
     password: str = Field(min_length=1, max_length=128)
+    access_token: str = Field(min_length=1, max_length=4096)
     name: str = Field(default="Guest", min_length=1, max_length=32)
     client_id: str = Field(min_length=1, max_length=64)
 
