@@ -11,19 +11,13 @@
 ```text
 backend/
   app/
-    api/
-      auth.py               # Registration and JWT authentication routes
-      rooms.py              # Room creation and admin HTTP endpoints
-      websocket.py          # Authenticated room WebSocket protocol
+    api/                    # HTTP and WebSocket endpoints
     core/
       config.py             # Application and database settings
       database.py           # SQLAlchemy engine, sessions and table setup
       security.py           # Password hashing and verification
-    repositories/
-      room_metadata_repository.py # SQLAlchemy persistence for room metadata and bans
-      room_repository.py    # Active in-memory room storage abstraction
-    services/
-      room_service.py       # Room membership, board state and broadcasts
+    repositories/           # Data-access abstractions and implementations
+    services/               # Domain and application services
     main.py                 # FastAPI app assembly and lifespan
     models.py               # SQLAlchemy user, room metadata and ban models
     schemas.py              # Pydantic API and WebSocket message schemas
