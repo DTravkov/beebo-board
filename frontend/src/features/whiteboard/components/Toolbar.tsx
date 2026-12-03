@@ -7,6 +7,7 @@ import type { BoardContents } from "../utils/boardFile";
 type ToolbarProps = {
   status: string;
   peerCount: number;
+  onPeople: () => void;
   color: string;
   width: number;
   tool: Tool;
@@ -30,6 +31,7 @@ const tools: { id: Tool; icon: string; label: string }[] = [
 export default function Toolbar({
   status,
   peerCount,
+  onPeople,
   color,
   width,
   tool,
@@ -101,6 +103,14 @@ export default function Toolbar({
               </span>
             </span>
           </div>
+          <button
+            className="share-button"
+            type="button"
+            onClick={onPeople}
+            disabled={!connected}
+          >
+            People
+          </button>
           <button className="share-button" onClick={onShare}>
             <span aria-hidden="true">↗</span> Share board
           </button>

@@ -13,7 +13,7 @@ import type {
 type UseWhiteboardSocketOptions = {
   roomId: string;
   password: string | null;
-  name: string;
+  accessToken: string;
 };
 
 type UndoAction =
@@ -52,7 +52,7 @@ function sameNote(first: Note, second: Note): boolean {
 export function useWhiteboardSocket({
   roomId,
   password,
-  name,
+  accessToken,
 }: UseWhiteboardSocketOptions) {
   const socketRef = useRef<WebSocket | null>(null);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
@@ -152,7 +152,7 @@ export function useWhiteboardSocket({
   }, []);
 
   useEffect(() => {
-    if (!password) return;
+    if (!password || !accessToken) return;
 
     let active = true;
     let retryCount = 0;
@@ -173,7 +173,7 @@ export function useWhiteboardSocket({
           JSON.stringify({
             type: "join",
             password,
-            name,
+            access_token: accessToken,
             client_id: clientIdRef.current,
           }),
         );
@@ -316,13 +316,19 @@ export function useWhiteboardSocket({
         setRemoteCursors([]);
         if (!active) return;
 
-        if ([4400, 4403, 4404].includes(event.code)) {
+        if ([4400, 4401, 4403, 4404, 4405, 4409].includes(event.code)) {
           setStatus("error");
           setError(
-            event.code === 4403
+            event.code === 4401
+              ? "Your sign-in has expired. Sign in again to continue."
+              : event.code === 4403
               ? "That room password is incorrect."
               : event.code === 4404
                 ? "This room does not exist."
+                : event.code === 4405
+                  ? "You are banned from this room."
+                  : event.code === 4409
+                    ? "This connection is already active. Reload to reconnect."
                 : "The room could not accept this connection.",
           );
           return;
@@ -342,7 +348,14 @@ export function useWhiteboardSocket({
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [clearPendingCursor, name, password, roomId, updateNotes, updateStrokes]);
+  }, [
+    accessToken,
+    clearPendingCursor,
+    password,
+    roomId,
+    updateNotes,
+    updateStrokes,
+  ]);
 
   useEffect(() => {
     undoStackRef.current = [];

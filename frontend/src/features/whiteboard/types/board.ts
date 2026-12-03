@@ -28,7 +28,9 @@ export type Tool = "select" | "pan" | "draw" | "eraser" | "note";
 
 export type Peer = {
   id: string;
+  user_id: string;
   name: string;
+  is_admin: boolean;
 };
 
 export type RemoteCursor = {

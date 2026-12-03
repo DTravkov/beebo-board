@@ -1,14 +1,16 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "../features/auth/AuthContext";
 import { checkRoomExists } from "../features/rooms/api/roomsApi";
 import CanvasStage from "../features/whiteboard/components/CanvasStage";
+import PeopleMenu from "../features/whiteboard/components/PeopleMenu";
 import ShareModal from "../features/whiteboard/components/ShareModal";
 import Toolbar from "../features/whiteboard/components/Toolbar";
 import { useWhiteboardSocket } from "../features/whiteboard/hooks/useWhiteboardSocket";
 import type { Tool } from "../features/whiteboard/types/board";
 import { downloadBoardFile } from "../features/whiteboard/utils/boardFile";
 
-type NavigationState = { password?: string; name?: string };
+type NavigationState = { password?: string };
 type RoomCheckState =
   | { status: "checking" }
   | { status: "ready" }
@@ -18,6 +20,7 @@ export default function RoomPage() {
   const { roomId = "" } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const { accessToken } = useAuth();
   const navigationState = (location.state as NavigationState | null) ?? null;
   const [password, setPassword] = useState<string | null>(
     navigationState?.password ?? null,
@@ -26,18 +29,22 @@ export default function RoomPage() {
     status: "checking",
   });
   const [passwordInput, setPasswordInput] = useState("");
-  const [name, setName] = useState(navigationState?.name ?? "");
   const [color, setColor] = useState("#34473d");
   const [width, setWidth] = useState(5);
   const [tool, setTool] = useState<Tool>("select");
   const [zoom, setZoom] = useState(1);
   const [shareOpen, setShareOpen] = useState(false);
+  const [peopleOpen, setPeopleOpen] = useState(false);
   const roomUrl = useMemo(() => window.location.href.split("#")[0], []);
 
   useEffect(() => {
     const controller = new AbortController();
     setRoomCheck({ status: "checking" });
-    checkRoomExists(roomId, controller.signal)
+    if (!accessToken) {
+      navigate("/", { replace: true });
+      return () => controller.abort();
+    }
+    checkRoomExists(roomId, controller.signal, accessToken)
       .then(() => setRoomCheck({ status: "ready" }))
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -50,9 +57,14 @@ export default function RoomPage() {
         });
       });
     return () => controller.abort();
-  }, [roomId]);
+  }, [accessToken, navigate, roomId]);
 
-  const board = useWhiteboardSocket({ roomId, password, name: name || "Guest" });
+  const board = useWhiteboardSocket({
+    roomId,
+    password,
+    accessToken: accessToken ?? "",
+  });
+  const currentPeer = board.peers.find((peer) => peer.id === board.clientId);
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || shareOpen) return;
@@ -134,15 +146,6 @@ export default function RoomPage() {
           <h1>Come on in.</h1>
           <p>Enter the password shared by the person who invited you.</p>
           <label>
-            Your name
-            <input
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="Your name"
-              maxLength={32}
-            />
-          </label>
-          <label>
             Room password
             <input
               autoFocus
@@ -168,6 +171,7 @@ export default function RoomPage() {
       <Toolbar
         status={board.status}
         peerCount={board.peers.length}
+        onPeople={() => setPeopleOpen(true)}
         color={color}
         width={width}
         tool={tool}
@@ -254,6 +258,17 @@ export default function RoomPage() {
           roomUrl={roomUrl}
           password={password}
           onClose={() => setShareOpen(false)}
+        />
+      )}
+      {peopleOpen && accessToken && (
+        <PeopleMenu
+          roomId={roomId}
+          accessToken={accessToken}
+          peers={board.peers}
+          currentUserId={currentPeer?.user_id ?? ""}
+          isAdmin={currentPeer?.is_admin ?? false}
+          onPasswordChanged={setPassword}
+          onClose={() => setPeopleOpen(false)}
         />
       )}
     </main>
