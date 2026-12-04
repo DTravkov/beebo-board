@@ -30,18 +30,18 @@ We tried our best to ensure compliance to Apache-2.0 License and to [Digital Pub
 
 | DPG indicator | Project alignment |
 | --- | --- |
-| 1. Relevance to the SDGs | Supports **SDG 4: Quality Education** by providing solution for group work without paid subscription or any service costs. |
-| 2. OSI Approved open license | The source is distributed under the [Apache-2.0 license](LICENSE). |
-| 3. Clear ownership | Ownership for the source code is documented within [Notice](NOTICE) |
-| 4. Platform independence | Uses open-source components, designed to run in containerized environment, accessible from most popular browsers |
-| 5. Documentation | The [README](README.md), [contribution guide](CONTRIBUTING.md) for now, and we plan to expand documentation further |
-| 6. Data and content extraction | Board data can be exported to and imported from a JSON file. |
-| 7. Privacy and applicable laws | Room passwords are stored as salted scrypt hashes; Board data, that is sent through backend, will be encrypted in near future |
-| 8. Standards and best practices | Uses standard web, HTTP, WebSocket, container, and open-source software practices. Architecture of different services is being inspected and overhauled. |
-| 9. Do No Harm by Design | Room passwords limit access and collaboration is not dependent on an external service; Further authentication and authorization updates will allow to adminisrate rooms, its members, and prevent abuse. |
-| 9a. Data privacy and security | Board and presence data are held in backend memory. Passwords are hashed, and runtime data will be encrypted in future update. |
-| 9b. Inappropriate and illegal content | In future updates, the administrator of a room will be able to block and kick any user who poses harm. Application, by design, is not able to itself spread the explicit content |
-| 9c. Protection from harassment | In future updates, the administrator of a room will be able to block and kick any user who poses harm. Application, by design, is not able to be used in harrassing people |
+| 1. Relevance to the SDGs | Supports **SDG 4: Quality Education** through a free, collaborative online whiteboard. |
+| 2. OSI Approved open license | The source is available under the [Apache-2.0 license](LICENSE). |
+| 3. Clear ownership | Source ownership is documented in [NOTICE](NOTICE). |
+| 4. Platform independence | Uses open standards and technology in its stack, so it can run across various environments and browsers. |
+| 5. Documentation | Installation and usage are documented in the [README](README.md); contribution instructions are in [CONTRIBUTING.md](CONTRIBUTING.md). |
+| 6. Data and content extraction | Users can export boards and import previously exported JSON files. |
+| 7. Privacy and applicable laws | JWT-authenticated accounts and room passwords control access. Passwords use salted scrypt hashes. |
+| 8. Standards and best practices | Built with open-source web, API, WebSocket, database, and container technologies, has testing suite and working CI pipeline on GitHub. |
+| 9. Do No Harm by Design | Access is restricted by authentication and room passwords. Room administrators allow to moderate room members and content.|
+| 9a. Data privacy and security | Active board and presence data are held in backend memory; room metadata and ban records are stored in the database. No PII is collected(except email). No PII is processed or shared. |
+| 9b. Inappropriate and illegal content | No illegal or inappropriate content is embedded into source code of the software. |
+| 9c. Protection from harassment | The software design and interface are free from harrassment, insults, and explicit content. |
 
 ## Contributing
 
