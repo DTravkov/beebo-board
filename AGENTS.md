@@ -19,7 +19,7 @@ backend/
     repositories/           # Data-access abstractions and implementations
     services/               # Domain and application services
     main.py                 # FastAPI app assembly and lifespan
-    models.py               # SQLAlchemy user, room metadata and ban models
+    models.py               # SQLAlchemy user, room and ban models
     schemas.py              # Pydantic API and WebSocket message schemas
   tests/                    # Backend auth, model, API and WebSocket tests
   pyproject.toml            # Python dependencies and pytest configuration
@@ -56,10 +56,12 @@ docker compose up --build
 ```
 
 Open `http://localhost:5173`. Stop with `Ctrl+C` or run `docker compose down`.
-Active room state, strokes, notes, and connected clients are held in backend
-memory; restarting or recreating the backend loses active boards. Room metadata
-and bans are stored in the database. Do not restart a live backend without
-approval.
+Active boards and connected clients are held in backend memory. Rooms (owner
+and password hash, table `room`), bans, and board items (table `board_item`,
+one JSON row per stroke, note, text or image) are stored in the database.
+Changed items are saved about once a second and on shutdown; a stroke is saved
+once it ends. A restart can lose the last second of changes, unfinished strokes
+and presence. Do not restart a live backend without approval.
 
 ## Architecture and guidelines
 
@@ -68,7 +70,7 @@ approval.
 - Frontend and backend message schemas are separate implementations, so update both when changing the WebSocket protocol.
 - Keep transient presence separate from persisted strokes. Follow existing typed patterns, styles, and error handling; make focused changes and add tests for behavior changes.
 - Keep modules focused by responsibility, but split code when it improves clarity or testability—not just to reduce file length. Avoid unnecessary abstractions and dependencies.
-- Room state is in-memory and the backend assumes one worker. Don’t imply persistence or multi-worker support.
+- The in-memory room is the live state and the database is written behind it; the backend assumes one worker. Don’t imply multi-worker support.
 
 ### Backend: three-layer architecture
 

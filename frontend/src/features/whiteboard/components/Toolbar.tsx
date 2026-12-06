@@ -10,10 +10,12 @@ type ToolbarProps = {
   onPeople: () => void;
   color: string;
   width: number;
+  textSize: number;
   tool: Tool;
   onToolChange: (tool: Tool) => void;
   onColorChange: (color: string) => void;
   onWidthChange: (width: number) => void;
+  onTextSizeChange: (size: number) => void;
   onShare: () => void;
   onExport: () => void;
   onImport: (board: BoardContents) => void;
@@ -26,6 +28,7 @@ const tools: { id: Tool; icon: string; label: string }[] = [
   { id: "draw", icon: "✎", label: "Pen (P)" },
   { id: "eraser", icon: "⌫", label: "Eraser (E)" },
   { id: "note", icon: "▤", label: "Add note" },
+  { id: "text", icon: "T", label: "Text (T)" },
 ];
 
 export default function Toolbar({
@@ -34,10 +37,12 @@ export default function Toolbar({
   onPeople,
   color,
   width,
+  textSize,
   tool,
   onToolChange,
   onColorChange,
   onWidthChange,
+  onTextSizeChange,
   onShare,
   onExport,
   onImport,
@@ -134,25 +139,47 @@ export default function Toolbar({
           ))}
         </div>
       </aside>
-      {tool === "draw" && (
-        <section className="draw-settings" aria-label="Pen size and color">
+      {(tool === "draw" || tool === "text") && (
+        <section
+          className="draw-settings"
+          aria-label={tool === "draw" ? "Pen size and color" : "Text size and color"}
+        >
           <div className="draw-settings-title">
-            <span className="pen-badge" aria-hidden="true">✎</span>
-            <span>Pen settings</span>
-          </div>
-          <label className="width-control">
-            <span className="width-label">
-              <span>Pen size</span>
-              <span>{width}px</span>
+            <span className="pen-badge" aria-hidden="true">
+              {tool === "draw" ? "✎" : "T"}
             </span>
-            <input
-              type="range"
-              min="2"
-              max="18"
-              value={width}
-              onChange={(event) => onWidthChange(Number(event.target.value))}
-            />
-          </label>
+            <span>{tool === "draw" ? "Pen settings" : "Text settings"}</span>
+          </div>
+          {tool === "draw" ? (
+            <label className="width-control">
+              <span className="width-label">
+                <span>Pen size</span>
+                <span>{width}px</span>
+              </span>
+              <input
+                type="range"
+                min="2"
+                max="18"
+                value={width}
+                onChange={(event) => onWidthChange(Number(event.target.value))}
+              />
+            </label>
+          ) : (
+            <label className="width-control">
+              <span className="width-label">
+                <span>Text size</span>
+                <span>{textSize}px</span>
+              </span>
+              <input
+                type="range"
+                min="12"
+                max="96"
+                step="2"
+                value={textSize}
+                onChange={(event) => onTextSizeChange(Number(event.target.value))}
+              />
+            </label>
+          )}
           <div className="color-options" aria-label="Ink color">
             {colors.map((option) => (
               <button

@@ -4,12 +4,16 @@ from fastapi import APIRouter, Depends, Path, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
 from app.api.auth import get_user_from_access_token
+from app.api.rooms import load_stored_room
 from app.core.database import session_factory
-from app.repositories.room_metadata_repository import RoomMetadataRepository
+from app.repositories.room_db_repository import RoomDbRepository
 from app.schemas import (
     BoardReplace,
     CursorLeave,
     CursorMove,
+    ImageCreate,
+    ImageDelete,
+    ImageUpdate,
     JoinMessage,
     NoteCreate,
     NoteDelete,
@@ -22,6 +26,9 @@ from app.schemas import (
     StrokePoints,
     StrokeStart,
     StrokeUpdate,
+    TextCreate,
+    TextDelete,
+    TextUpdate,
 )
 from app.services.room_service import RoomService
 
@@ -42,6 +49,12 @@ OPERATION_MODELS = {
     "note:create": NoteCreate,
     "note:update": NoteUpdate,
     "note:delete": NoteDelete,
+    "text:create": TextCreate,
+    "text:update": TextUpdate,
+    "text:delete": TextDelete,
+    "image:create": ImageCreate,
+    "image:update": ImageUpdate,
+    "image:delete": ImageDelete,
     "board:replace": BoardReplace,
 }
 
@@ -85,20 +98,17 @@ async def room_socket(
             return
 
         async with session_factory() as session:
-            metadata_repository = RoomMetadataRepository(session)
+            room_repository = RoomDbRepository(session)
             user = await get_user_from_access_token(join.access_token, session)
             if user is None:
                 await websocket.close(code=4401, reason="Authentication required")
                 return
 
-            if (
-                not rooms.has_room(room_id)
-                or await metadata_repository.get(room_id) is None
-            ):
+            if await load_stored_room(room_id, rooms, room_repository) is None:
                 await websocket.close(code=4404, reason="Room not found")
                 return
 
-            if await metadata_repository.is_user_banned(room_id, user.id):
+            if await room_repository.is_user_banned(room_id, user.id):
                 await websocket.close(code=4405, reason="Banned from room")
                 return
             user_id = str(user.id)

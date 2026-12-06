@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { websocketUrl } from "../../../lib/config";
 import type {
+  BoardImage,
+  BoardText,
   ConnectionStatus,
   Note,
   Peer,
@@ -20,7 +22,11 @@ type UndoAction =
   | { type: "delete-strokes"; ids: string[] }
   | { type: "restore-strokes"; strokes: Stroke[] }
   | { type: "delete-notes"; ids: string[] }
-  | { type: "restore-notes"; notes: Note[] };
+  | { type: "restore-notes"; notes: Note[] }
+  | { type: "delete-texts"; ids: string[] }
+  | { type: "restore-texts"; texts: BoardText[] }
+  | { type: "delete-images"; ids: string[] }
+  | { type: "restore-images"; images: BoardImage[] };
 
 const MAX_UNDO_ACTIONS = 100;
 const MAX_POINTS_PER_MESSAGE = 100;
@@ -49,6 +55,27 @@ function sameNote(first: Note, second: Note): boolean {
   );
 }
 
+function sameText(first: BoardText, second: BoardText): boolean {
+  return (
+    first.x === second.x &&
+    first.y === second.y &&
+    first.width === second.width &&
+    first.text === second.text &&
+    first.color === second.color &&
+    first.font_size === second.font_size
+  );
+}
+
+function sameImage(first: BoardImage, second: BoardImage): boolean {
+  return (
+    first.x === second.x &&
+    first.y === second.y &&
+    first.width === second.width &&
+    first.height === second.height &&
+    first.src === second.src
+  );
+}
+
 export function useWhiteboardSocket({
   roomId,
   password,
@@ -59,6 +86,10 @@ export function useWhiteboardSocket({
   const [notes, setNotes] = useState<Note[]>([]);
   const strokesRef = useRef(strokes);
   const notesRef = useRef(notes);
+  const [texts, setTexts] = useState<BoardText[]>([]);
+  const textsRef = useRef(texts);
+  const [images, setImages] = useState<BoardImage[]>([]);
+  const imagesRef = useRef(images);
   const activeStrokesRef = useRef(new Map<string, Stroke>());
   const undoStackRef = useRef<UndoAction[]>([]);
   const activeEraseRef = useRef<Stroke[] | null>(null);
@@ -85,6 +116,23 @@ export function useWhiteboardSocket({
       const next = typeof update === "function" ? update(notesRef.current) : update;
       notesRef.current = next;
       setNotes(next);
+    },
+    [],
+  );
+  const updateTexts = useCallback(
+    (update: BoardText[] | ((current: BoardText[]) => BoardText[])) => {
+      const next = typeof update === "function" ? update(textsRef.current) : update;
+      textsRef.current = next;
+      setTexts(next);
+    },
+    [],
+  );
+  const updateImages = useCallback(
+    (update: BoardImage[] | ((current: BoardImage[]) => BoardImage[])) => {
+      const next =
+        typeof update === "function" ? update(imagesRef.current) : update;
+      imagesRef.current = next;
+      setImages(next);
     },
     [],
   );
@@ -189,6 +237,8 @@ export function useWhiteboardSocket({
               activeEraseRef.current = null;
               updateStrokes(event.strokes);
               updateNotes(event.notes ?? []);
+              updateTexts(event.texts ?? []);
+              updateImages(event.images ?? []);
               setPeers(event.peers);
               setStatus("connected");
               break;
@@ -241,6 +291,8 @@ export function useWhiteboardSocket({
                 undoStackRef.current = [];
                 updateStrokes(event.strokes);
                 updateNotes(event.notes ?? []);
+                updateTexts(event.texts ?? []);
+                updateImages(event.images ?? []);
               }
               break;
             case "board:note_create":
@@ -261,6 +313,48 @@ export function useWhiteboardSocket({
               if (event.client_id !== clientIdRef.current) {
                 updateNotes((current) =>
                   current.filter((note) => note.id !== event.note_id),
+                );
+              }
+              break;
+            case "board:text_create":
+              if (event.client_id !== clientIdRef.current) {
+                updateTexts((current) => [...current, event.text]);
+              }
+              break;
+            case "board:text_update":
+              if (event.client_id !== clientIdRef.current) {
+                updateTexts((current) =>
+                  current.map((text) =>
+                    text.id === event.text.id ? event.text : text,
+                  ),
+                );
+              }
+              break;
+            case "board:text_delete":
+              if (event.client_id !== clientIdRef.current) {
+                updateTexts((current) =>
+                  current.filter((text) => text.id !== event.text_id),
+                );
+              }
+              break;
+            case "board:image_create":
+              if (event.client_id !== clientIdRef.current) {
+                updateImages((current) => [...current, event.image]);
+              }
+              break;
+            case "board:image_update":
+              if (event.client_id !== clientIdRef.current) {
+                updateImages((current) =>
+                  current.map((image) =>
+                    image.id === event.image.id ? event.image : image,
+                  ),
+                );
+              }
+              break;
+            case "board:image_delete":
+              if (event.client_id !== clientIdRef.current) {
+                updateImages((current) =>
+                  current.filter((image) => image.id !== event.image_id),
                 );
               }
               break;
@@ -354,7 +448,9 @@ export function useWhiteboardSocket({
     password,
     roomId,
     updateNotes,
+    updateImages,
     updateStrokes,
+    updateTexts,
   ]);
 
   useEffect(() => {
@@ -491,18 +587,111 @@ export function useWhiteboardSocket({
     [pushUndo, send, updateNotes],
   );
 
+  const createText = useCallback(
+    (text: BoardText) => {
+      updateTexts((current) => [...current, text]);
+      send({ type: "text:create", text });
+      pushUndo({ type: "delete-texts", ids: [text.id] });
+    },
+    [pushUndo, send, updateTexts],
+  );
+
+  const updateText = useCallback(
+    (text: BoardText) => {
+      const before = textsRef.current.find((item) => item.id === text.id);
+      if (!before || sameText(before, text)) return;
+      updateTexts((current) =>
+        current.map((item) => (item.id === text.id ? text : item)),
+      );
+      send({ type: "text:update", text });
+      pushUndo({ type: "restore-texts", texts: [before] });
+    },
+    [pushUndo, send, updateTexts],
+  );
+
+  const deleteText = useCallback(
+    (textId: string) => {
+      const text = textsRef.current.find((item) => item.id === textId);
+      if (!text) return;
+      updateTexts((current) => current.filter((item) => item.id !== textId));
+      send({ type: "text:delete", text_id: textId });
+      pushUndo({ type: "restore-texts", texts: [text] });
+    },
+    [pushUndo, send, updateTexts],
+  );
+
+  // Removes a text that was never filled in, leaving no trace in the undo history.
+  const discardText = useCallback(
+    (textId: string) => {
+      if (!textsRef.current.some((item) => item.id === textId)) return;
+      updateTexts((current) => current.filter((item) => item.id !== textId));
+      send({ type: "text:delete", text_id: textId });
+      undoStackRef.current = undoStackRef.current.filter(
+        (action) =>
+          !(
+            (action.type === "delete-texts" && action.ids.includes(textId)) ||
+            (action.type === "restore-texts" &&
+              action.texts.some((item) => item.id === textId))
+          ),
+      );
+    },
+    [send, updateTexts],
+  );
+
+  const createImage = useCallback(
+    (image: BoardImage) => {
+      updateImages((current) => [...current, image]);
+      send({ type: "image:create", image });
+      pushUndo({ type: "delete-images", ids: [image.id] });
+    },
+    [pushUndo, send, updateImages],
+  );
+
+  const updateImage = useCallback(
+    (image: BoardImage) => {
+      const before = imagesRef.current.find((item) => item.id === image.id);
+      if (!before || sameImage(before, image)) return;
+      updateImages((current) =>
+        current.map((item) => (item.id === image.id ? image : item)),
+      );
+      send({ type: "image:update", image });
+      pushUndo({ type: "restore-images", images: [before] });
+    },
+    [pushUndo, send, updateImages],
+  );
+
+  const deleteImage = useCallback(
+    (imageId: string) => {
+      const image = imagesRef.current.find((item) => item.id === imageId);
+      if (!image) return;
+      updateImages((current) => current.filter((item) => item.id !== imageId));
+      send({ type: "image:delete", image_id: imageId });
+      pushUndo({ type: "restore-images", images: [image] });
+    },
+    [pushUndo, send, updateImages],
+  );
+
   const replaceBoard = useCallback(
-    (replacement: { strokes: Stroke[]; notes: Note[] }) => {
+    (replacement: {
+      strokes: Stroke[];
+      notes: Note[];
+      texts: BoardText[];
+      images: BoardImage[];
+    }) => {
       undoStackRef.current = [];
       updateStrokes(replacement.strokes);
       updateNotes(replacement.notes);
+      updateTexts(replacement.texts);
+      updateImages(replacement.images);
       send({
         type: "board:replace",
         strokes: replacement.strokes,
         notes: replacement.notes,
+        texts: replacement.texts,
+        images: replacement.images,
       });
     },
-    [send, updateNotes, updateStrokes],
+    [send, updateImages, updateNotes, updateStrokes, updateTexts],
   );
 
   const undo = useCallback((): boolean => {
@@ -549,6 +738,34 @@ export function useWhiteboardSocket({
       const ids = new Set(action.ids);
       updateNotes((current) => current.filter((note) => !ids.has(note.id)));
       for (const id of action.ids) send({ type: "note:delete", note_id: id });
+    } else if (action.type === "delete-texts") {
+      const ids = new Set(action.ids);
+      updateTexts((current) => current.filter((text) => !ids.has(text.id)));
+      for (const id of action.ids) send({ type: "text:delete", text_id: id });
+    } else if (action.type === "restore-texts") {
+      for (const text of action.texts) {
+        const exists = textsRef.current.some((item) => item.id === text.id);
+        updateTexts((current) =>
+          exists
+            ? current.map((item) => (item.id === text.id ? text : item))
+            : [...current, text],
+        );
+        send({ type: exists ? "text:update" : "text:create", text });
+      }
+    } else if (action.type === "delete-images") {
+      const ids = new Set(action.ids);
+      updateImages((current) => current.filter((image) => !ids.has(image.id)));
+      for (const id of action.ids) send({ type: "image:delete", image_id: id });
+    } else if (action.type === "restore-images") {
+      for (const image of action.images) {
+        const exists = imagesRef.current.some((item) => item.id === image.id);
+        updateImages((current) =>
+          exists
+            ? current.map((item) => (item.id === image.id ? image : item))
+            : [...current, image],
+        );
+        send({ type: exists ? "image:update" : "image:create", image });
+      }
     } else {
       for (const note of action.notes) {
         const exists = notesRef.current.some((item) => item.id === note.id);
@@ -564,11 +781,13 @@ export function useWhiteboardSocket({
       }
     }
     return true;
-  }, [send, updateNotes, updateStrokes]);
+  }, [send, updateImages, updateNotes, updateStrokes, updateTexts]);
 
   return {
     strokes,
     notes,
+    texts,
+    images,
     peers,
     remoteCursors,
     status,
@@ -584,6 +803,13 @@ export function useWhiteboardSocket({
     createNote,
     updateNote,
     deleteNote,
+    createText,
+    updateText,
+    deleteText,
+    discardText,
+    createImage,
+    updateImage,
+    deleteImage,
     replaceBoard,
     undo,
     sendCursorPosition,

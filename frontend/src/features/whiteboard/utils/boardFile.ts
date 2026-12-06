@@ -1,4 +1,4 @@
-import type { BoardFile, Note, Stroke } from "../types/board";
+import type { BoardFile, BoardImage, BoardText, Note, Stroke } from "../types/board";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
@@ -67,7 +67,71 @@ function isNote(value: unknown): value is Note {
   );
 }
 
-export type BoardContents = { strokes: Stroke[]; notes: Note[] };
+function isText(value: unknown): value is BoardText {
+  if (!value || typeof value !== "object") return false;
+  const text = value as Record<string, unknown>;
+  return (
+    typeof text.id === "string" &&
+    text.id.length > 0 &&
+    text.id.length <= 64 &&
+    typeof text.x === "number" &&
+    Number.isFinite(text.x) &&
+    text.x >= -100000 &&
+    text.x <= 100000 &&
+    typeof text.y === "number" &&
+    Number.isFinite(text.y) &&
+    text.y >= -100000 &&
+    text.y <= 100000 &&
+    typeof text.width === "number" &&
+    Number.isFinite(text.width) &&
+    text.width >= 40 &&
+    text.width <= 4000 &&
+    typeof text.text === "string" &&
+    text.text.length <= 10000 &&
+    typeof text.color === "string" &&
+    /^#[0-9a-fA-F]{6}$/.test(text.color) &&
+    typeof text.font_size === "number" &&
+    Number.isFinite(text.font_size) &&
+    text.font_size >= 8 &&
+    text.font_size <= 200
+  );
+}
+
+function isImageSrc(src: string): boolean {
+  if (/^\/api\/images\/[0-9a-f]{32}\.(png|jpg|gif|webp)$/.test(src)) return true;
+  if (src.length > 2048 || /\s/.test(src)) return false;
+  try {
+    const url = new URL(src);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function isImage(value: unknown): value is BoardImage {
+  if (!value || typeof value !== "object") return false;
+  const image = value as Record<string, unknown>;
+  const inRange = (item: unknown, min: number, max: number) =>
+    typeof item === "number" && Number.isFinite(item) && item >= min && item <= max;
+  return (
+    typeof image.id === "string" &&
+    image.id.length > 0 &&
+    image.id.length <= 64 &&
+    inRange(image.x, -100000, 100000) &&
+    inRange(image.y, -100000, 100000) &&
+    inRange(image.width, 8, 8000) &&
+    inRange(image.height, 8, 8000) &&
+    typeof image.src === "string" &&
+    isImageSrc(image.src)
+  );
+}
+
+export type BoardContents = {
+  strokes: Stroke[];
+  notes: Note[];
+  texts: BoardText[];
+  images: BoardImage[];
+};
 
 export async function readBoardFile(file: File): Promise<BoardContents> {
   if (file.size > MAX_FILE_SIZE) throw new Error("Board file is too large.");
@@ -94,30 +158,60 @@ export async function readBoardFile(file: File): Promise<BoardContents> {
   const notes =
     board.version === 1
       ? []
-      : board.version === 2 &&
+      : (board.version === 2 || board.version === 3 || board.version === 4) &&
           Array.isArray(board.notes) &&
           board.notes.length <= 10000 &&
           board.notes.every(isNote)
         ? board.notes
         : null;
-  if (notes === null) throw new Error("Invalid or unsupported board file.");
+  const texts =
+    board.version === 1 || board.version === 2
+      ? []
+      : (board.version === 3 || board.version === 4) &&
+          Array.isArray(board.texts) &&
+          board.texts.length <= 10000 &&
+          board.texts.every(isText)
+        ? board.texts
+        : null;
+  const images =
+    board.version !== 4
+      ? []
+      : Array.isArray(board.images) &&
+          board.images.length <= 10000 &&
+          board.images.every(isImage)
+        ? board.images
+        : null;
+  if (notes === null || texts === null || images === null) {
+    throw new Error("Invalid or unsupported board file.");
+  }
 
   const ids = new Set([
     ...strokes.map((stroke) => stroke.id),
     ...notes.map((note) => note.id),
+    ...texts.map((text) => text.id),
+    ...images.map((image) => image.id),
   ]);
-  if (ids.size !== strokes.length + notes.length) {
+  if (
+    ids.size !==
+    strokes.length + notes.length + texts.length + images.length
+  ) {
     throw new Error("Board has duplicate item IDs.");
   }
-  return { strokes, notes };
+  return { strokes, notes, texts, images };
 }
 
 export function downloadBoardFile(
-  strokes: Stroke[],
-  notes: Note[],
+  { strokes, notes, texts, images }: BoardContents,
   roomId: string,
 ): void {
-  const board: BoardFile = { format: "beebo-board", version: 2, strokes, notes };
+  const board: BoardFile = {
+    format: "beebo-board",
+    version: 4,
+    strokes,
+    notes,
+    texts,
+    images,
+  };
   const blob = new Blob([JSON.stringify(board, null, 2)], {
     type: "application/json",
   });

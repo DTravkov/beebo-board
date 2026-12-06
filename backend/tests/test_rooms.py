@@ -4,6 +4,8 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from app.main import app
+from app.repositories.room_repository import InMemoryRoomRepository
+from app.services.room_service import RoomService
 import pytest
 
 
@@ -462,6 +464,64 @@ def test_notes_are_synced_and_saved() -> None:
             assert socket.receive_json()["notes"] == []
 
 
+def test_texts_are_synced_and_saved() -> None:
+    text = {
+        "id": "text-a",
+        "x": 40,
+        "y": 50,
+        "width": 240,
+        "text": "hello",
+        "color": "#34473d",
+        "font_size": 24,
+    }
+    join = {
+        "type": "join",
+        "password": "team-secret",
+        "name": "Alex",
+    }
+    with TestClient(app) as client:
+        room_id, access_token = create_authenticated_room(client)
+        join["access_token"] = access_token
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as first:
+            first.send_json({**join, "client_id": "client-a"})
+            assert first.receive_json()["texts"] == []
+            with client.websocket_connect(f"/ws/rooms/{room_id}") as second:
+                second.send_json({**join, "client_id": "client-b"})
+                second.receive_json()
+                first.receive_json()
+
+                first.send_json({"type": "text:create", "text": text})
+                created = second.receive_json()
+                assert created["type"] == "board:text_create"
+                assert created["text"]["text"] == "hello"
+
+                # IDs are shared across item kinds.
+                first.send_json(
+                    {"type": "note:create", "note": {
+                        "id": "text-a", "x": 0, "y": 0, "width": 220,
+                        "height": 160, "text": "", "color": "#fff3b0",
+                    }}
+                )
+
+                first.send_json(
+                    {"type": "text:update", "text": {**text, "text": "updated"}}
+                )
+                updated = second.receive_json()
+                assert updated["type"] == "board:text_update"
+                assert updated["text"]["text"] == "updated"
+
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
+            socket.send_json({**join, "client_id": "client-c"})
+            snapshot = socket.receive_json()
+            assert snapshot["notes"] == []
+            assert snapshot["texts"][0]["text"] == "updated"
+            socket.send_json({"type": "text:delete", "text_id": "text-a"})
+
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
+            socket.send_json({**join, "client_id": "client-d"})
+            assert socket.receive_json()["texts"] == []
+
+
 def test_board_replace_rejects_duplicate_stroke_ids() -> None:
     duplicate = [
         {
@@ -516,6 +576,145 @@ def test_board_replace_rejects_duplicate_stroke_ids() -> None:
                 "type": "error",
                 "message": "Invalid room message",
             }
+
+
+def restart_rooms() -> None:
+    """Empties memory as a restart would; the database is kept."""
+    app.state.rooms = RoomService(InMemoryRoomRepository(), app.state.boards)
+
+
+def wait_for_server(socket) -> None:
+    """Waits until the server has handled every message sent before."""
+    socket.send_json({"type": "unknown"})
+    assert socket.receive_json()["type"] == "error"
+
+
+def test_board_is_saved_and_loaded_after_restart() -> None:
+    note = {
+        "id": "note-a", "x": 0, "y": 0, "width": 220, "height": 160,
+        "text": "keep me", "color": "#fff3b0",
+    }
+    text = {
+        "id": "text-a", "x": 5, "y": 6, "width": 160, "text": "hello",
+        "color": "#20252b", "font_size": 24,
+    }
+    image = {
+        "id": "image-a", "x": 10, "y": 20, "width": 320, "height": 200,
+        "src": "https://example.com/cat.png",
+    }
+    with TestClient(app) as client:
+        room_id, access_token = create_authenticated_room(client)
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
+            socket.send_json(join_message(access_token, "client-a"))
+            socket.receive_json()
+            for stroke_id in ("stroke-a", "stroke-b", "stroke-unfinished"):
+                socket.send_json(
+                    {
+                        "type": "stroke:start", "stroke_id": stroke_id,
+                        "color": "#20252b", "width": 5, "x": 1, "y": 2,
+                    }
+                )
+                socket.send_json(
+                    {
+                        "type": "stroke:points", "stroke_id": stroke_id,
+                        "points": [{"x": 3, "y": 4}],
+                    }
+                )
+                if stroke_id != "stroke-unfinished":
+                    socket.send_json({"type": "stroke:end", "stroke_id": stroke_id})
+            socket.send_json({"type": "note:create", "note": note})
+            socket.send_json({"type": "text:create", "text": text})
+            socket.send_json({"type": "image:create", "image": image})
+            socket.send_json({"type": "image:update", "image": {**image, "x": 99}})
+            socket.send_json({"type": "stroke:delete", "stroke_ids": ["stroke-a"]})
+            wait_for_server(socket)
+            client.portal.call(app.state.rooms.save_changes)
+
+        restart_rooms()
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
+            socket.send_json(join_message(access_token, "client-b"))
+            snapshot = socket.receive_json()
+            # A stroke is saved when it ends, so the unfinished one is lost.
+            assert [stroke["id"] for stroke in snapshot["strokes"]] == ["stroke-b"]
+            assert snapshot["strokes"][0]["points"] == [
+                {"x": 1.0, "y": 2.0},
+                {"x": 3.0, "y": 4.0},
+            ]
+            assert snapshot["notes"] == [note]
+            assert snapshot["texts"] == [text]
+            assert snapshot["images"] == [{**image, "x": 99}]
+
+            socket.send_json(
+                {
+                    "type": "board:replace",
+                    "strokes": [],
+                    "notes": [{**note, "id": "note-b"}],
+                    "texts": [],
+                    "images": [],
+                }
+            )
+            wait_for_server(socket)
+            client.portal.call(app.state.rooms.save_changes)
+
+        restart_rooms()
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
+            socket.send_json(join_message(access_token, "client-c"))
+            snapshot = socket.receive_json()
+            assert snapshot["strokes"] == []
+            assert [item["id"] for item in snapshot["notes"]] == ["note-b"]
+            assert snapshot["texts"] == []
+            assert snapshot["images"] == []
+
+
+def test_stored_room_is_loaded_after_restart() -> None:
+    with TestClient(app) as client:
+        room_id, access_token = create_authenticated_room(client)
+        headers = {"Authorization": f"Bearer {access_token}"}
+
+        # A restart empties memory; the room table still has the room.
+        restart_rooms()
+
+        # The password can change while the room is not in memory.
+        changed = client.put(
+            f"/api/rooms/{room_id}/password",
+            headers=headers,
+            json={"password": "new-secret"},
+        )
+        assert changed.status_code == 204
+        assert client.get(f"/api/rooms/{room_id}", headers=headers).status_code == 200
+        assert (
+            client.get(f"/api/rooms/{uuid4().hex}", headers=headers).status_code
+            == 404
+        )
+
+        restart_rooms()
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
+            socket.send_json(
+                join_message(access_token, "client-a") | {"password": "new-secret"}
+            )
+            snapshot = socket.receive_json()
+            assert snapshot["type"] == "room:snapshot"
+            assert snapshot["strokes"] == []
+            assert snapshot["peers"][0]["is_admin"] is True
+
+
+def test_user_lists_only_own_rooms() -> None:
+    with TestClient(app) as client:
+        _, access_token = create_authenticated_user(client)
+        headers = {"Authorization": f"Bearer {access_token}"}
+        own_ids = {
+            client.post(
+                "/api/rooms", headers=headers, json={"password": "secret"}
+            ).json()["room_id"]
+            for _ in range(2)
+        }
+        create_authenticated_room(client)  # Someone else's room.
+
+        listed = client.get("/api/rooms", headers=headers)
+        assert listed.status_code == 200
+        assert {room["room_id"] for room in listed.json()} == own_ids
+        assert all(room["created_at"] for room in listed.json())
+        assert client.get("/api/rooms").status_code == 401
 
 
 def test_room_rejects_wrong_password() -> None:
@@ -716,3 +915,120 @@ def test_websocket_client_id_cannot_replace_another_user() -> None:
                 assert len(peers) == 2
                 assert {peer["user_id"] for peer in peers} == {admin_id, observer_id}
                 assert all(peer["user_id"] != guest_id for peer in peers)
+
+
+PNG_BYTES = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\x0f"
+    b"\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
+def join_message(access_token: str, client_id: str) -> dict:
+    return {
+        "type": "join",
+        "password": "team-secret",
+        "access_token": access_token,
+        "name": "Alex",
+        "client_id": client_id,
+    }
+
+
+def test_image_upload_requires_joined_room_and_valid_image() -> None:
+    with TestClient(app) as client:
+        room_id, access_token = create_authenticated_room(client)
+        headers = {
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "image/png",
+        }
+        url = f"/api/rooms/{room_id}/images"
+
+        assert client.post(url, content=PNG_BYTES).status_code == 401
+        assert client.post(url, headers=headers, content=PNG_BYTES).status_code == 403
+
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
+            socket.send_json(join_message(access_token, "client-a"))
+            socket.receive_json()
+
+            uploaded = client.post(url, headers=headers, content=PNG_BYTES)
+            assert uploaded.status_code == 201
+            src = uploaded.json()["src"]
+            assert src.startswith("/api/images/") and src.endswith(".png")
+
+            served = client.get(src)
+            assert served.status_code == 200
+            assert served.headers["content-type"] == "image/png"
+            assert served.content == PNG_BYTES
+
+            # An SVG (or anything that is not a raster image) is refused.
+            svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>'
+            assert client.post(url, headers=headers, content=svg).status_code == 415
+
+            settings = app.state.settings
+            previous_limit = settings.max_image_bytes
+            settings.max_image_bytes = 10
+            try:
+                too_large = client.post(url, headers=headers, content=PNG_BYTES)
+            finally:
+                settings.max_image_bytes = previous_limit
+            assert too_large.status_code == 413
+
+        assert client.get("/api/images/../secret.png").status_code == 404
+        assert client.get("/api/images/not-a-real-name.png").status_code == 404
+
+
+def test_images_are_synced_and_saved() -> None:
+    image = {
+        "id": "image-a",
+        "x": 10,
+        "y": 20,
+        "width": 320,
+        "height": 200,
+        "src": "https://example.com/cat.png",
+    }
+    with TestClient(app) as client:
+        room_id, access_token = create_authenticated_room(client)
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as first:
+            first.send_json(join_message(access_token, "client-a"))
+            assert first.receive_json()["images"] == []
+            with client.websocket_connect(f"/ws/rooms/{room_id}") as second:
+                second.send_json(join_message(access_token, "client-b"))
+                second.receive_json()
+                first.receive_json()
+
+                first.send_json({"type": "image:create", "image": image})
+                created = second.receive_json()
+                assert created["type"] == "board:image_create"
+                assert created["image"]["src"] == image["src"]
+
+                for bad_src in (
+                    "javascript:alert(1)",
+                    "data:image/png;base64,AAAA",
+                    "/api/images/../../etc/passwd",
+                ):
+                    first.send_json(
+                        {
+                            "type": "image:create",
+                            "image": {**image, "id": "bad", "src": bad_src},
+                        }
+                    )
+                    assert first.receive_json() == {
+                        "type": "error",
+                        "message": "Invalid room message",
+                    }
+
+                moved = {**image, "x": 99}
+                first.send_json({"type": "image:update", "image": moved})
+                updated = second.receive_json()
+                assert updated["type"] == "board:image_update"
+                assert updated["image"]["x"] == 99
+
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
+            socket.send_json(join_message(access_token, "client-c"))
+            snapshot = socket.receive_json()
+            assert [item["id"] for item in snapshot["images"]] == ["image-a"]
+            socket.send_json({"type": "image:delete", "image_id": "image-a"})
+
+        with client.websocket_connect(f"/ws/rooms/{room_id}") as socket:
+            socket.send_json(join_message(access_token, "client-d"))
+            assert socket.receive_json()["images"] == []

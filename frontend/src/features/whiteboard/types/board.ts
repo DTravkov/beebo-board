@@ -17,14 +17,36 @@ export type Note = {
   color: string;
 };
 
-export type BoardFile = {
-  format: "beebo-board";
-  version: 2;
-  strokes: Stroke[];
-  notes: Note[];
+export type BoardText = {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  text: string;
+  color: string;
+  font_size: number;
 };
 
-export type Tool = "select" | "pan" | "draw" | "eraser" | "note";
+export type BoardImage = {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** An http(s) link, or "/api/images/…" for an image uploaded to this server. */
+  src: string;
+};
+
+export type BoardFile = {
+  format: "beebo-board";
+  version: 4;
+  strokes: Stroke[];
+  notes: Note[];
+  texts: BoardText[];
+  images: BoardImage[];
+};
+
+export type Tool = "select" | "pan" | "draw" | "eraser" | "note" | "text";
 
 export type Peer = {
   id: string;
@@ -42,7 +64,14 @@ export type RemoteCursor = {
 };
 
 export type ServerEvent =
-  | { type: "room:snapshot"; strokes: Stroke[]; notes?: Note[]; peers: Peer[] }
+  | {
+      type: "room:snapshot";
+      strokes: Stroke[];
+      notes?: Note[];
+      texts?: BoardText[];
+      images?: BoardImage[];
+      peers: Peer[];
+    }
   | { type: "board:stroke_start"; stroke: Stroke; client_id: string }
   | {
       type: "board:stroke_point";
@@ -59,10 +88,23 @@ export type ServerEvent =
   | { type: "board:stroke_update"; stroke: Stroke; client_id: string }
   | { type: "board:stroke_delete"; stroke_ids: string[]; client_id: string }
   | { type: "board:stroke_end"; stroke_id: string; client_id: string }
-  | { type: "board:replace"; strokes: Stroke[]; notes?: Note[]; client_id: string }
+  | {
+      type: "board:replace";
+      strokes: Stroke[];
+      notes?: Note[];
+      texts?: BoardText[];
+      images?: BoardImage[];
+      client_id: string;
+    }
   | { type: "board:note_create"; note: Note; client_id: string }
   | { type: "board:note_update"; note: Note; client_id: string }
   | { type: "board:note_delete"; note_id: string; client_id: string }
+  | { type: "board:text_create"; text: BoardText; client_id: string }
+  | { type: "board:text_update"; text: BoardText; client_id: string }
+  | { type: "board:text_delete"; text_id: string; client_id: string }
+  | { type: "board:image_create"; image: BoardImage; client_id: string }
+  | { type: "board:image_update"; image: BoardImage; client_id: string }
+  | { type: "board:image_delete"; image_id: string; client_id: string }
   | { type: "presence:sync"; peers: Peer[] }
   | {
       type: "presence:cursor";

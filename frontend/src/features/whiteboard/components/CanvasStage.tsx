@@ -2,21 +2,45 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useCanvasInteractions } from "../hooks/useCanvasInteractions";
 import { useRemoteCursorInterpolation } from "../hooks/useRemoteCursorInterpolation";
 import NoteOverlay from "./NoteOverlay";
-import type { Note, Point, RemoteCursor, Stroke, Tool } from "../types/board";
+import ImageOverlay from "./ImageOverlay";
+import ImageSelection from "./ImageSelection";
+import TextOverlay from "./TextOverlay";
+import type {
+  BoardImage,
+  BoardText,
+  Note,
+  Point,
+  RemoteCursor,
+  Stroke,
+  Tool,
+} from "../types/board";
 import {
   boundsIntersect,
   handlePoints,
   strokeBounds,
 } from "../utils/canvasGeometry";
 import type { Bounds } from "../utils/canvasGeometry";
+import {
+  asWebUrl,
+  clipboardImageFile,
+  clipboardText,
+  fitPastedImage,
+  isEditableTarget,
+  loadFileImageSize,
+  loadImageSize,
+  pastedTextWidth,
+} from "../utils/clipboard";
 
 type CanvasStageProps = {
   strokes: Stroke[];
   notes: Note[];
+  texts: BoardText[];
+  images: BoardImage[];
   remoteCursors: RemoteCursor[];
   disabled: boolean;
   color: string;
   width: number;
+  textSize: number;
   zoom: number;
   tool: Tool;
   onStrokeStart: (stroke: Stroke) => void;
@@ -29,12 +53,23 @@ type CanvasStageProps = {
   onNoteCreate: (note: Note) => void;
   onNoteUpdate: (note: Note) => void;
   onNoteDelete: (noteId: string) => void;
+  onTextCreate: (text: BoardText) => void;
+  onTextUpdate: (text: BoardText) => void;
+  onTextDelete: (textId: string) => void;
+  onTextDiscard: (textId: string) => void;
+  onImageCreate: (image: BoardImage) => void;
+  onImageUpdate: (image: BoardImage) => void;
+  onImageDelete: (imageId: string) => void;
+  /** Uploads a pasted image file and resolves with its src. */
+  onImageUpload: (file: File) => Promise<string>;
+  onPasteError: (message: string) => void;
   onZoomChange: (zoom: number) => void;
   onCursorMove: (point: Point) => void;
   onCursorLeave: () => void;
 };
 
 type CanvasSize = { width: number; height: number };
+
 type CachedStroke = { stroke: Stroke; path: Path2D; bounds: Bounds };
 
 const CURSOR_COLORS = [
@@ -269,10 +304,13 @@ function drawScene(
 export default function CanvasStage({
   strokes,
   notes,
+  texts,
+  images,
   remoteCursors,
   disabled,
   color,
   width,
+  textSize,
   zoom,
   tool,
   onStrokeStart,
@@ -285,6 +323,15 @@ export default function CanvasStage({
   onNoteCreate,
   onNoteUpdate,
   onNoteDelete,
+  onTextCreate,
+  onTextUpdate,
+  onTextDelete,
+  onTextDiscard,
+  onImageCreate,
+  onImageUpdate,
+  onImageDelete,
+  onImageUpload,
+  onPasteError,
   onZoomChange,
   onCursorMove,
   onCursorLeave,
@@ -293,6 +340,7 @@ export default function CanvasStage({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const notesLayerRef = useRef<HTMLDivElement>(null);
+  const imagesLayerRef = useRef<HTMLDivElement>(null);
   const renderFrameRef = useRef<number | null>(null);
   const strokeCacheRef = useRef<Map<string, CachedStroke>>(new Map());
   const canvasSizeRef = useRef<CanvasSize>({ width: 0, height: 0 });
@@ -305,6 +353,10 @@ export default function CanvasStage({
     height: 0,
   });
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
+  // The image being moved or resized, shown before the change is sent.
+  const [imagePreview, setImagePreview] = useState<BoardImage | null>(null);
 
   canvasSizeRef.current = canvasSize;
   strokesRef.current = strokes;
@@ -333,10 +385,10 @@ export default function CanvasStage({
         interactions.previewStrokeRef.current,
         displayedCursors,
       );
-      const notesLayer = notesLayerRef.current;
-      if (notesLayer) {
-        const { x, y } = interactions.panRef.current;
-        notesLayer.style.transform = `translate(${x}px, ${y}px) scale(${interactions.zoomRef.current})`;
+      const { x, y } = interactions.panRef.current;
+      const transform = `translate(${x}px, ${y}px) scale(${interactions.zoomRef.current})`;
+      for (const layer of [imagesLayerRef.current, notesLayerRef.current]) {
+        if (layer) layer.style.transform = transform;
       }
       if (moving) renderFrameRef.current = requestAnimationFrame(render);
     };
@@ -360,9 +412,27 @@ export default function CanvasStage({
     [onNoteCreate],
   );
 
+  const createCanvasText = useCallback(
+    (point: Point) => {
+      const text: BoardText = {
+        id: crypto.randomUUID(),
+        x: point.x,
+        y: point.y - textSize * 0.7,
+        width: Math.max(160, textSize * 12),
+        text: "",
+        color,
+        font_size: textSize,
+      };
+      onTextCreate(text);
+      setEditingTextId(text.id);
+    },
+    [color, onTextCreate, textSize],
+  );
+
   const interactions = useCanvasInteractions({
     viewportRef: stageRef,
     strokes,
+    images,
     disabled,
     color,
     width,
@@ -376,12 +446,119 @@ export default function CanvasStage({
     onEraseStart,
     onEraseEnd,
     onNoteCreate: createCanvasNote,
+    onTextCreate: createCanvasText,
+    onImageSelect: setSelectedImageId,
+    onImagePreview: setImagePreview,
+    onImageUpdate,
     onZoomChange,
     onCursorMove,
     onCursorLeave,
     requestRender,
   });
   interactionsRef.current = interactions;
+
+ 
+  const lastPointerRef = useRef<Point | null>(null);
+
+ 
+  useEffect(() => {
+    // Where pasted content goes: under the pointer, or in the middle of the view.
+    const pastePoint = (): Point => {
+      const size = canvasSizeRef.current;
+      const screenPoint = lastPointerRef.current ?? {
+        x: size.width / 2,
+        y: size.height / 2,
+      };
+      const pan = interactions.panRef.current;
+      const currentZoom = interactions.zoomRef.current;
+      return {
+        x: (screenPoint.x - pan.x) / currentZoom,
+        y: (screenPoint.y - pan.y) / currentZoom,
+      };
+    };
+
+    const createImageAt = (point: Point, natural: { width: number; height: number }, src: string) => {
+      const { width, height } = fitPastedImage(natural, interactions.zoomRef.current);
+      onImageCreate({
+        id: crypto.randomUUID(),
+        x: point.x - width / 2,
+        y: point.y - height / 2,
+        width,
+        height,
+        src,
+      });
+    };
+
+    const createTextAt = (point: Point, content: string) => {
+      const stage = stageRef.current;
+      const fontFamily = stage ? getComputedStyle(stage).fontFamily : "sans-serif";
+      onTextCreate({
+        id: crypto.randomUUID(),
+        x: point.x,
+        y: point.y,
+        width: pastedTextWidth(content, textSize, fontFamily),
+        text: content,
+        color,
+        font_size: textSize,
+      });
+    };
+
+    // A copied image or screenshot: check it decodes, upload it, then place it.
+    const pasteImageFile = async (point: Point, file: File) => {
+      try {
+        const natural = await loadFileImageSize(file);
+        const src = await onImageUpload(file);
+        createImageAt(point, natural, src);
+      } catch (error) {
+        onPasteError(
+          error instanceof Error && error.message !== "Not an image"
+            ? error.message
+            : "Could not read the pasted image.",
+        );
+      }
+    };
+
+    // A link: if it opens as an image, place the image; otherwise keep the link as text.
+    const pasteLink = async (point: Point, url: string) => {
+      try {
+        createImageAt(point, await loadImageSize(url), url);
+      } catch {
+        createTextAt(point, url);
+      }
+    };
+
+    const handlePaste = (event: ClipboardEvent) => {
+      if (disabled || isEditableTarget(event.target)) return;
+      const file = clipboardImageFile(event.clipboardData);
+      const content = clipboardText(event.clipboardData);
+      if (!file && content.trim() === "") return;
+      event.preventDefault();
+
+      const point = pastePoint();
+      if (file) {
+        void pasteImageFile(point, file);
+        return;
+      }
+      const url = asWebUrl(content);
+      if (url) {
+        void pasteLink(point, url);
+        return;
+      }
+      createTextAt(point, content);
+    };
+    document.addEventListener("paste", handlePaste);
+    return () => document.removeEventListener("paste", handlePaste);
+  }, [
+    color,
+    disabled,
+    interactions.panRef,
+    interactions.zoomRef,
+    onImageCreate,
+    onImageUpload,
+    onPasteError,
+    onTextCreate,
+    textSize,
+  ]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -416,7 +593,27 @@ export default function CanvasStage({
 
   useEffect(() => {
     requestRender();
-  }, [notes, remoteCursors, requestRender]);
+  }, [notes, texts, images, remoteCursors, requestRender]);
+
+  const selectedImage =
+    tool === "select" && !disabled
+      ? images.find((image) => image.id === selectedImageId)
+      : undefined;
+  const shownImage = (image: BoardImage) =>
+    imagePreview?.id === image.id ? imagePreview : image;
+
+  useEffect(() => {
+    if (!selectedImage) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Delete" && event.key !== "Backspace") return;
+      if (isEditableTarget(event.target)) return;
+      event.preventDefault();
+      onImageDelete(selectedImage.id);
+      setSelectedImageId(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onImageDelete, selectedImage]);
 
   useEffect(
     () => () => {
@@ -429,7 +626,25 @@ export default function CanvasStage({
   );
 
   return (
-    <div className="canvas-stage" ref={stageRef}>
+    <div
+      className="canvas-stage"
+      ref={stageRef}
+      onPointerMove={(event) => {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        lastPointerRef.current = {
+          x: event.clientX - bounds.left,
+          y: event.clientY - bounds.top,
+        };
+      }}
+      onPointerLeave={() => {
+        lastPointerRef.current = null;
+      }}
+    >
+      <div className="images-layer" ref={imagesLayerRef}>
+        {images.map((image) => (
+          <ImageOverlay key={image.id} image={shownImage(image)} />
+        ))}
+      </div>
       <canvas
         ref={canvasRef}
         className={`board-canvas board-canvas-${tool}${disabled ? " board-canvas-disabled" : ""}`}
@@ -442,9 +657,36 @@ export default function CanvasStage({
         onContextMenu={(event) => event.preventDefault()}
       />
       <div
-        className={`notes-layer${disabled ? " notes-layer-disabled" : ""}`}
+        className={`notes-layer${disabled ? " notes-layer-disabled" : ""}${
+          tool === "draw" || tool === "eraser" || tool === "pan"
+            ? " notes-layer-passive"
+            : ""
+        }`}
         ref={notesLayerRef}
       >
+        {selectedImage && (
+          <ImageSelection
+            image={shownImage(selectedImage)}
+            zoom={zoom}
+            onPreview={setImagePreview}
+            onUpdate={onImageUpdate}
+            onDelete={(imageId) => {
+              onImageDelete(imageId);
+              setSelectedImageId(null);
+            }}
+          />
+        )}
+        {texts.map((text) => (
+          <TextOverlay
+            key={text.id}
+            text={text}
+            zoom={zoom}
+            autoFocus={editingTextId === text.id}
+            onUpdate={onTextUpdate}
+            onDelete={onTextDelete}
+            onDiscard={onTextDiscard}
+          />
+        ))}
         {notes.map((note) => (
           <NoteOverlay
             key={note.id}
