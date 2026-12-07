@@ -22,9 +22,12 @@ services:
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:5173}
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
       AUTH_SECRET: ${AUTH_SECRET:-}
+      IMAGE_DIR: /app/data/images
     depends_on:
       db:
         condition: service_healthy
+    volumes:
+      - image_data:/app/data/images
     ports:
       - "8000:8000"
     healthcheck:
@@ -53,3 +56,4 @@ services:
 
 volumes:
   postgres_data:
+  image_data:

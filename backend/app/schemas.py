@@ -1,6 +1,9 @@
 import uuid
+from datetime import datetime
+from urllib.parse import urlsplit
 
 from fastapi_users import schemas as fastapi_users_schemas
+from app.services.image_service import is_stored_image_url
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -29,6 +32,11 @@ class RoomCreate(BaseModel):
 
 class RoomRead(BaseModel):
     room_id: str
+
+
+class OwnedRoomRead(BaseModel):
+    room_id: str
+    created_at: datetime
 
 
 class RoomPasswordUpdate(BaseModel):
@@ -72,6 +80,46 @@ class NoteData(BaseModel):
     height: float = Field(ge=80, le=2000)
     text: str = Field(max_length=10000)
     color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+
+
+class TextData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=64)
+    x: float = Field(ge=-100000, le=100000)
+    y: float = Field(ge=-100000, le=100000)
+    width: float = Field(ge=40, le=4000)
+    text: str = Field(max_length=10000)
+    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    font_size: float = Field(ge=8, le=200)
+
+
+class ImageData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=64)
+    x: float = Field(ge=-100000, le=100000)
+    y: float = Field(ge=-100000, le=100000)
+    width: float = Field(ge=8, le=8000)
+    height: float = Field(ge=8, le=8000)
+    src: str = Field(min_length=1, max_length=2048)
+
+    @field_validator("src")
+    @classmethod
+    def validate_src(cls, src: str) -> str:
+        # Either an image uploaded to this server, or a plain web link.
+        if is_stored_image_url(src):
+            return src
+        parts = urlsplit(src)
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            raise ValueError("Image source must be an http(s) URL")
+        if any(character.isspace() for character in src):
+            raise ValueError("Image source must not contain whitespace")
+        return src
+
+
+class ImageUploadRead(BaseModel):
+    src: str
 
 
 class JoinMessage(BaseModel):
@@ -154,12 +202,56 @@ class NoteDelete(BaseModel):
     note_id: str = Field(min_length=1, max_length=64)
 
 
+class TextCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^text:create$")
+    text: TextData
+
+
+class TextUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^text:update$")
+    text: TextData
+
+
+class TextDelete(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^text:delete$")
+    text_id: str = Field(min_length=1, max_length=64)
+
+
+class ImageCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^image:create$")
+    image: ImageData
+
+
+class ImageUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^image:update$")
+    image: ImageData
+
+
+class ImageDelete(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(pattern=r"^image:delete$")
+    image_id: str = Field(min_length=1, max_length=64)
+
+
 class BoardReplace(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: str = Field(pattern=r"^board:replace$")
     strokes: list[StrokeData] = Field(max_length=10000)
     notes: list[NoteData] = Field(default_factory=list, max_length=10000)
+    texts: list[TextData] = Field(default_factory=list, max_length=10000)
+    images: list[ImageData] = Field(default_factory=list, max_length=10000)
 
     @field_validator("strokes")
     @classmethod
@@ -181,6 +273,8 @@ class BoardReplace(BaseModel):
     def validate_unique_item_ids(self) -> "BoardReplace":
         ids = [stroke.id for stroke in self.strokes]
         ids.extend(note.id for note in self.notes)
+        ids.extend(text.id for text in self.texts)
+        ids.extend(image.id for image in self.images)
         if len(ids) != len(set(ids)):
             raise ValueError("Duplicate board item IDs")
         return self
@@ -211,5 +305,11 @@ RoomOperation = (
     | NoteCreate
     | NoteUpdate
     | NoteDelete
+    | TextCreate
+    | TextUpdate
+    | TextDelete
+    | ImageCreate
+    | ImageUpdate
+    | ImageDelete
     | BoardReplace
 )

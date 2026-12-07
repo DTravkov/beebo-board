@@ -39,7 +39,7 @@ We tried our best to ensure compliance to Apache-2.0 License and to [Digital Pub
 | 7. Privacy and applicable laws | JWT-authenticated accounts and room passwords control access. Passwords use salted scrypt hashes. |
 | 8. Standards and best practices | Built with open-source web, API, WebSocket, database, and container technologies, has testing suite and working CI pipeline on GitHub. |
 | 9. Do No Harm by Design | Access is restricted by authentication and room passwords. Room administrators allow to moderate room members and content.|
-| 9a. Data privacy and security | Active board and presence data are held in backend memory; room metadata and ban records are stored in the database. No PII is collected(except email). No PII is processed or shared. |
+| 9a. Data privacy and security | Presence data is held in backend memory only; rooms (owner and password hash), board contents and ban records are stored in the database. No PII is collected(except email). No PII is processed or shared. |
 | 9b. Inappropriate and illegal content | No illegal or inappropriate content is embedded into source code of the software. |
 | 9c. Protection from harassment | The software design and interface are free from harrassment, insults, and explicit content. |
 

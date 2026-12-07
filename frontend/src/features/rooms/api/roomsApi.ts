@@ -1,6 +1,7 @@
 import { apiUrl } from "../../../lib/config";
 
 export type BannedUser = { user_id: string; username: string };
+export type OwnedRoom = { room_id: string; created_at: string };
 
 function authHeaders(accessToken: string, json = false): HeadersInit {
   return {
@@ -21,6 +22,19 @@ export async function createRoom(
   if (!response.ok) {
     throw new Error("Could not create a room. Please try again.");
   }
+  return response.json();
+}
+
+/** Rooms the signed-in user owns, newest first. */
+export async function listMyRooms(
+  accessToken: string,
+  signal: AbortSignal,
+): Promise<OwnedRoom[]> {
+  const response = await fetch(apiUrl("/api/rooms"), {
+    signal,
+    headers: authHeaders(accessToken),
+  });
+  if (!response.ok) throw new Error("Could not load your boards.");
   return response.json();
 }
 

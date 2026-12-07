@@ -8,20 +8,22 @@ import {
   transformStroke,
 } from "../utils/canvasGeometry";
 import type { Handle } from "../utils/canvasGeometry";
-import type { Point, Stroke, Tool } from "../types/board";
+import type { BoardImage, Point, Stroke, Tool } from "../types/board";
 
 type ActiveAction =
   | { type: "draw"; pointerId: number; strokeId: string }
   | { type: "move"; pointerId: number; stroke: Stroke; start: Point }
   | { type: "resize"; pointerId: number; stroke: Stroke; start: Point; handle: Handle }
   | { type: "pan"; pointerId: number; start: Point; pan: Point }
-  | { type: "erase"; pointerId: number };
+  | { type: "erase"; pointerId: number }
+  | { type: "image-move"; pointerId: number; image: BoardImage; start: Point };
 
 type ViewportRef = { current: HTMLElement | null };
 
 type UseCanvasInteractionsOptions = {
   viewportRef: ViewportRef;
   strokes: Stroke[];
+  images: BoardImage[];
   disabled: boolean;
   color: string;
   width: number;
@@ -35,6 +37,10 @@ type UseCanvasInteractionsOptions = {
   onEraseStart: () => void;
   onEraseEnd: () => void;
   onNoteCreate: (point: Point) => void;
+  onTextCreate: (point: Point) => void;
+  onImageSelect: (imageId: string | null) => void;
+  onImagePreview: (image: BoardImage | null) => void;
+  onImageUpdate: (image: BoardImage) => void;
   onZoomChange: (zoom: number) => void;
   onCursorMove: (point: Point) => void;
   onCursorLeave: () => void;
@@ -58,6 +64,7 @@ const MAX_ZOOM = 4;
 export function useCanvasInteractions({
   viewportRef,
   strokes,
+  images,
   disabled,
   color,
   width,
@@ -71,6 +78,10 @@ export function useCanvasInteractions({
   onEraseStart,
   onEraseEnd,
   onNoteCreate,
+  onTextCreate,
+  onImageSelect,
+  onImagePreview,
+  onImageUpdate,
   onZoomChange,
   onCursorMove,
   onCursorLeave,
@@ -84,6 +95,7 @@ export function useCanvasInteractions({
   const panRef = useRef<Point>({ x: 0, y: 0 });
   const selectedIdRef = useRef<string | null>(null);
   const previewStrokeRef = useRef<Stroke | null>(null);
+  const previewImageRef = useRef<BoardImage | null>(null);
   zoomRef.current = zoom;
 
   useEffect(() => {
@@ -197,6 +209,12 @@ export function useCanvasInteractions({
       onNoteCreate(point);
       return;
     }
+    if (tool === "text") {
+      // Keep the browser from moving focus to the canvas, away from the new box.
+      event.preventDefault();
+      onTextCreate(point);
+      return;
+    }
     if (tool === "draw") {
       const strokeId = crypto.randomUUID();
       activeRef.current = { type: "draw", pointerId: event.pointerId, strokeId };
@@ -248,8 +266,26 @@ export function useCanvasInteractions({
       selectedIdRef.current = null;
       activeRef.current = null;
       requestRender();
+      // Images lie under the canvas, so the canvas picks them: the last one is on top.
+      const image = [...images].reverse().find(
+        (item) =>
+          point.x >= item.x &&
+          point.x <= item.x + item.width &&
+          point.y >= item.y &&
+          point.y <= item.y + item.height,
+      );
+      onImageSelect(image?.id ?? null);
+      if (image) {
+        activeRef.current = {
+          type: "image-move",
+          pointerId: event.pointerId,
+          image,
+          start: point,
+        };
+      }
       return;
     }
+    onImageSelect(null);
     selectedIdRef.current = hit.id;
     activeRef.current = {
       type: "move",
@@ -293,6 +329,15 @@ export function useCanvasInteractions({
     }
 
     const point = pointFromEvent(event);
+    if (action.type === "image-move") {
+      previewImageRef.current = {
+        ...action.image,
+        x: action.image.x + point.x - action.start.x,
+        y: action.image.y + point.y - action.start.y,
+      };
+      onImagePreview(previewImageRef.current);
+      return;
+    }
     if (action.type === "move") {
       const deltaX = point.x - action.start.x;
       const deltaY = point.y - action.start.y;
@@ -343,6 +388,11 @@ export function useCanvasInteractions({
       if (previewStroke) onStrokeUpdate(previewStroke);
       previewStrokeRef.current = null;
       requestRender();
+    } else if (action.type === "image-move") {
+      const previewImage = previewImageRef.current;
+      if (previewImage) onImageUpdate(previewImage);
+      previewImageRef.current = null;
+      onImagePreview(null);
     }
     activeRef.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {

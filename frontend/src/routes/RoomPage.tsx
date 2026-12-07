@@ -1,7 +1,8 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../features/auth/AuthContext";
 import { checkRoomExists } from "../features/rooms/api/roomsApi";
+import { uploadRoomImage } from "../features/whiteboard/api/imagesApi";
 import CanvasStage from "../features/whiteboard/components/CanvasStage";
 import PeopleMenu from "../features/whiteboard/components/PeopleMenu";
 import ShareModal from "../features/whiteboard/components/ShareModal";
@@ -31,10 +32,12 @@ export default function RoomPage() {
   const [passwordInput, setPasswordInput] = useState("");
   const [color, setColor] = useState("#34473d");
   const [width, setWidth] = useState(5);
+  const [textSize, setTextSize] = useState(24);
   const [tool, setTool] = useState<Tool>("select");
   const [zoom, setZoom] = useState(1);
   const [shareOpen, setShareOpen] = useState(false);
   const [peopleOpen, setPeopleOpen] = useState(false);
+  const [pasteError, setPasteError] = useState<string | null>(null);
   const roomUrl = useMemo(() => window.location.href.split("#")[0], []);
 
   useEffect(() => {
@@ -65,6 +68,15 @@ export default function RoomPage() {
     accessToken: accessToken ?? "",
   });
   const currentPeer = board.peers.find((peer) => peer.id === board.clientId);
+  const uploadImage = useCallback(
+    (file: File) => uploadRoomImage(roomId, file, accessToken ?? ""),
+    [accessToken, roomId],
+  );
+  useEffect(() => {
+    if (!pasteError) return;
+    const timer = setTimeout(() => setPasteError(null), 4000);
+    return () => clearTimeout(timer);
+  }, [pasteError]);
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || shareOpen) return;
@@ -93,6 +105,7 @@ export default function RoomPage() {
       if (key === "p") setTool("draw");
       if (key === "s") setTool("select");
       if (key === "n") setTool("note");
+      if (key === "t") setTool("text");
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
@@ -174,15 +187,30 @@ export default function RoomPage() {
         onPeople={() => setPeopleOpen(true)}
         color={color}
         width={width}
+        textSize={textSize}
         tool={tool}
         onToolChange={setTool}
         onColorChange={setColor}
         onWidthChange={setWidth}
+        onTextSizeChange={setTextSize}
         onShare={() => setShareOpen(true)}
-        onExport={() => downloadBoardFile(board.strokes, board.notes, roomId)}
+        onExport={() =>
+          downloadBoardFile(
+            {
+              strokes: board.strokes,
+              notes: board.notes,
+              texts: board.texts,
+              images: board.images,
+            },
+            roomId,
+          )
+        }
         onImport={(replacement) => {
           if (
-            (board.strokes.length === 0 && board.notes.length === 0) ||
+            (board.strokes.length === 0 &&
+              board.notes.length === 0 &&
+              board.texts.length === 0 &&
+              board.images.length === 0) ||
             window.confirm("Replace the current board with the imported board?")
           ) {
             board.replaceBoard(replacement);
@@ -193,10 +221,13 @@ export default function RoomPage() {
         <CanvasStage
           strokes={board.strokes}
           notes={board.notes}
+          texts={board.texts}
+          images={board.images}
           remoteCursors={board.remoteCursors}
           disabled={board.status !== "connected"}
           color={color}
           width={width}
+          textSize={textSize}
           zoom={zoom}
           tool={tool}
           onStrokeStart={board.startStroke}
@@ -209,6 +240,15 @@ export default function RoomPage() {
           onNoteCreate={board.createNote}
           onNoteUpdate={board.updateNote}
           onNoteDelete={board.deleteNote}
+          onTextCreate={board.createText}
+          onTextUpdate={board.updateText}
+          onTextDelete={board.deleteText}
+          onTextDiscard={board.discardText}
+          onImageCreate={board.createImage}
+          onImageUpdate={board.updateImage}
+          onImageDelete={board.deleteImage}
+          onImageUpload={uploadImage}
+          onPasteError={setPasteError}
           onZoomChange={setZoom}
           onCursorMove={board.sendCursorPosition}
           onCursorLeave={board.leaveCursor}
@@ -245,6 +285,11 @@ export default function RoomPage() {
             ⛶
           </button>
         </div>
+        {pasteError && (
+          <div className="board-toast" role="alert">
+            {pasteError}
+          </div>
+        )}
         {board.status !== "connected" && (
           <div className="board-message">
             {board.status === "error"

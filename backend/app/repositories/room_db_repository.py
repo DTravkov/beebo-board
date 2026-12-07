@@ -3,32 +3,39 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import BannedUser, RoomMetadata, User
+from app.models import BannedUser, Room, User
 
 
-class RoomMetadataRepository:
+class RoomDbRepository:
+    """Stored rooms: owner, password hash and bans."""
+
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
     async def create(
         self,
         room_id: str,
-        admin_user_id: uuid.UUID,
+        owner_id: uuid.UUID,
         password_hash: str,
     ) -> None:
         self._session.add(
-            RoomMetadata(
-                room_id=room_id,
-                admin_user_id=admin_user_id,
-                password_hash=password_hash,
-            )
+            Room(id=room_id, owner_id=owner_id, password_hash=password_hash)
         )
         await self._session.commit()
 
-    async def get(self, room_id: str) -> RoomMetadata | None:
-        return await self._session.get(RoomMetadata, room_id)
+    async def get(self, room_id: str) -> Room | None:
+        return await self._session.get(Room, room_id)
 
-    async def save(self, metadata: RoomMetadata) -> None:
+    async def list_owned(self, owner_id: uuid.UUID) -> list[Room]:
+        """The user's rooms, newest first."""
+        rows = await self._session.scalars(
+            select(Room)
+            .where(Room.owner_id == owner_id)
+            .order_by(Room.created_at.desc())
+        )
+        return list(rows)
+
+    async def save(self, room: Room) -> None:
         await self._session.commit()
 
     async def list_banned_users(
