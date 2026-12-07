@@ -7,7 +7,7 @@ name = "beebo-board"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
-    "asyncpg>=0.29,<1.0",
+    "asyncpg>=0.32.0,<1.0",
     "fastapi>=0.110,<1.0",
     "fastapi-users[sqlalchemy]>=15.0.5,<16.0",
     "pydantic-settings>=2.2,<3.0",
